@@ -18,24 +18,37 @@ test('preview highlights only a unique visible match and reports failures', asyn
 				<button class="a11ye-highlight" data-selector="[" data-finding="3">Highlight three</button>
 				<button class="a11ye-highlight" data-selector="#hidden" data-finding="4">Highlight four</button>
 			</aside></body></html>`);
-		await page.addStyleTag({ path: path.join(__dirname, '..', 'preview.css') });
-		await page.addScriptTag({ path: path.join(__dirname, '..', 'preview.js') });
+		await page.addStyleTag({ path: path.join(__dirname, '..', 'css', 'preview.css') });
+		await page.addScriptTag({ path: path.join(__dirname, '..', 'js', 'preview.js') });
 		assert.equal(await page.evaluate(() => document.activeElement.id), 'a11ye-preview');
 		await page.getByRole('button', { name: 'Highlight one' }).focus();
 		await page.keyboard.press('Enter');
 		assert.equal(await page.locator('#target').evaluate((element) => element.classList.contains('a11ye-highlighted-element')), true);
 		assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Highlight one');
-		assert.match(await page.locator('#a11ye-preview-status').textContent(), /possible location.*finding 1/i);
+		await page.waitForFunction(() => /possible location.*finding 1/i.test(document.getElementById('a11ye-preview-status').textContent));
 		await page.getByRole('button', { name: 'Highlight two' }).click();
 		assert.equal(await page.locator('.a11ye-highlighted-element').count(), 0);
-		assert.match(await page.locator('#a11ye-preview-status').textContent(), /unique visible location could not be found/i);
+		await page.waitForFunction(() => /unique visible location could not be found/i.test(document.getElementById('a11ye-preview-status').textContent));
 		await page.getByRole('button', { name: 'Highlight three' }).click();
-		assert.match(await page.locator('#a11ye-preview-status').textContent(), /selector is not supported/i);
+		await page.waitForFunction(() => /selector is not supported/i.test(document.getElementById('a11ye-preview-status').textContent));
 		await page.getByRole('button', { name: 'Highlight four' }).click();
-		assert.match(await page.locator('#a11ye-preview-status').textContent(), /unique visible location could not be found/i);
+		await page.waitForFunction(() => /unique visible location could not be found/i.test(document.getElementById('a11ye-preview-status').textContent));
 		await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
 		const accessibility = await page.evaluate(() => window.axe.run('#a11ye-preview'));
 		assert.deepEqual(accessibility.violations.map((violation) => violation.id), []);
+	} finally {
+		await browser.close();
+	}
+});
+
+test('editor return link focuses the accessibility details', async () => {
+	const browser = await chromium.launch({ headless: true });
+	try {
+		const page = await browser.newPage();
+		await page.setContent('<!doctype html><html lang="en"><head><title>Editor</title></head><body><main id="a11yengine-page">Accessibility details</main></body></html>');
+		await page.evaluate(() => { window.location.hash = '#a11yengine-page'; });
+		await page.addScriptTag({ path: path.join(__dirname, '..', 'js', 'preview.js') });
+		assert.equal(await page.evaluate(() => document.activeElement.id), 'a11yengine-page');
 	} finally {
 		await browser.close();
 	}

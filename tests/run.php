@@ -9,6 +9,9 @@ $GLOBALS['requests'] = [];
 $GLOBALS['allowed'] = true;
 $GLOBALS['edit_allowed'] = true;
 $GLOBALS['nonce_ok'] = true;
+$GLOBALS['hooks'] = [];
+$GLOBALS['enqueued_styles'] = [];
+$GLOBALS['enqueued_scripts'] = [];
 
 class WP_Error
 {
@@ -30,8 +33,14 @@ function is_wp_error($value)
 {
     return $value instanceof WP_Error;
 }
-function add_action(...$args) {}
-function add_filter(...$args) {}
+function add_action(...$args)
+{
+    $GLOBALS['hooks'][] = $args;
+}
+function add_filter(...$args)
+{
+    $GLOBALS['hooks'][] = $args;
+}
 function get_current_blog_id()
 {
     return 1;
@@ -192,10 +201,18 @@ function add_query_arg($args, $url)
 {
     return $url.'?'.http_build_query($args);
 }
-function wp_enqueue_style(...$args) {}
-function wp_enqueue_script(...$args) {}
+function wp_enqueue_style(...$args)
+{
+    $GLOBALS['enqueued_styles'][] = $args;
+}
+function wp_enqueue_script(...$args)
+{
+    $GLOBALS['enqueued_scripts'][] = $args;
+}
+function add_meta_box(...$args) {}
 function plugin_dir_url($file)
 {
+    expect($file === dirname(__DIR__).DIRECTORY_SEPARATOR.'a11yengine-wordpress.php', 'Asset URLs must be based on the plugin entry point.');
     return 'https://wordpress.example/wp-content/plugins/a11yengine-wordpress/';
 }
 
@@ -232,6 +249,14 @@ function payload($issues)
 {
     return ['property' => ['id' => 7, 'slug' => 'example'], 'data' => $issues, 'generated_at' => '2026-11-14T16:00:00Z'];
 }
+
+foreach (['admin_menu', 'admin_post_a11yengine_connection', 'admin_post_a11yengine_property', 'admin_post_a11yengine_refresh', 'admin_post_a11yengine_scan', 'manage_pages_columns', 'manage_pages_custom_column', 'add_meta_boxes_page', 'template_redirect'] as $hook) {
+    expect((bool) array_filter($GLOBALS['hooks'], function ($registered) use ($hook) {
+        return $registered[0] === $hook && is_callable($registered[1]);
+    }), 'Plugin hook must be registered with a callable callback: '.$hook);
+}
+A11yEngine_WordPress::add_page_box((object) ['ID' => 42]);
+expect(end($GLOBALS['enqueued_scripts'])[1] === 'https://wordpress.example/wp-content/plugins/a11yengine-wordpress/js/preview.js', 'Editor must enqueue the relocated preview script.');
 
 $GLOBALS['options'][A11yEngine_WordPress::OPTION] = ['origin' => 'https://api.example', 'key' => 'secret', 'property_id' => '7', 'property_slug' => 'example'];
 $issues = [
@@ -309,6 +334,8 @@ $GLOBALS['responses'][] = response(200, $finding_payload);
 A11yEngine_WordPress::prepare_preview();
 $last = end($GLOBALS['requests']);
 expect($last[0] === 'https://api.example/api/wordpress/properties/example/issues/101/findings', 'Preview must use the scoped findings endpoint.');
+expect(end($GLOBALS['enqueued_styles'])[1] === 'https://wordpress.example/wp-content/plugins/a11yengine-wordpress/css/preview.css', 'Preview must enqueue the relocated stylesheet.');
+expect(end($GLOBALS['enqueued_scripts'])[1] === 'https://wordpress.example/wp-content/plugins/a11yengine-wordpress/js/preview.js', 'Preview must enqueue the relocated script.');
 expect(! empty($GLOBALS['no_cache']) && defined('DONOTCACHEPAGE') && DONOTCACHEPAGE, 'Preview must request private, non-cached delivery.');
 ob_start();
 A11yEngine_WordPress::render_preview();

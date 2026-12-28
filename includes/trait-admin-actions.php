@@ -1,0 +1,104 @@
+<?php
+
+defined( 'ABSPATH' ) || exit;
+
+trait A11yEngine_Admin_Actions {
+	private static function authorize( $nonce ) {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You are not allowed to perform this action.', 'a11yengine-wordpress' ), '', array( 'response' => 403 ) );
+		}
+		check_admin_referer( $nonce );
+	}
+
+	private static function notice_and_redirect( $message, $error = false ) {
+		set_transient( 'a11ye_notice_' . get_current_user_id(), array( 'message' => $message, 'error' => $error ), 60 );
+		wp_safe_redirect( admin_url( 'admin.php?page=a11yengine' ) );
+		exit;
+	}
+
+	public static function save_connection() {
+		self::authorize( 'a11yengine_connection' );
+		$origin = self::origin( isset( $_POST['origin'] ) && is_string( $_POST['origin'] ) ? wp_unslash( $_POST['origin'] ) : '' );
+		$key = isset( $_POST['api_key'] ) && is_string( $_POST['api_key'] ) ? trim( wp_unslash( $_POST['api_key'] ) ) : '';
+		if ( is_wp_error( $origin ) ) {
+			self::notice_and_redirect( $origin->get_error_message(), true );
+		}
+		$old = self::connection();
+		if ( $key === '' && isset( $old['key'] ) ) {
+			if ( ! isset( $old['origin'] ) || $old['origin'] !== $origin ) {
+				self::notice_and_redirect( 'Enter the API key explicitly when changing the a11yengine origin.', true );
+			}
+			$key = $old['key'];
+		}
+		if ( $key === '' || preg_match( '/[\x00-\x20\x7f]/', $key ) ) {
+			self::notice_and_redirect( 'Enter a valid API key without whitespace or control characters.', true );
+		}
+		$changed = ! isset( $old['origin'], $old['key'] ) || $old['origin'] !== $origin || $old['key'] !== $key;
+		$new = $changed ? array() : $old;
+		$new['origin'] = $origin;
+		$new['key'] = $key;
+		update_option( self::OPTION, $new, false );
+		self::notice_and_redirect( $changed ? 'Connection saved. Select and confirm a property.' : 'Connection saved.' );
+	}
+
+	public static function save_property() {
+		self::authorize( 'a11yengine_property' );
+		$result = self::read( 'properties' );
+		if ( is_wp_error( $result ) || $result['error'] ) {
+			$error = is_wp_error( $result ) ? $result : $result['error'];
+			self::notice_and_redirect( 'Property selection failed: ' . $error->get_error_message(), true );
+		}
+		$id = isset( $_POST['property_id'] ) && is_string( $_POST['property_id'] ) ? sanitize_text_field( wp_unslash( $_POST['property_id'] ) ) : '';
+		foreach ( $result['data']['data'] as $property ) {
+			if ( (string) $property['id'] === $id ) {
+				$c = self::connection();
+				$c['property_id'] = (string) $property['id'];
+				$c['property_slug'] = $property['slug'];
+				update_option( self::OPTION, $c, false );
+				self::notice_and_redirect( 'Property selected. Confirm its base URL matches this WordPress site.' );
+			}
+		}
+		self::notice_and_redirect( 'Select a property from the available list.', true );
+	}
+
+	public static function refresh() {
+		self::authorize( 'a11yengine_refresh' );
+		$errors = array();
+		foreach ( array( 'properties', 'issues', 'risk-summary' ) as $resource ) {
+			$result = self::read( $resource, true );
+			if ( is_wp_error( $result ) ) {
+				$errors[] = $resource . ': ' . $result->get_error_message();
+			} elseif ( $result['error'] ) {
+				$errors[] = $resource . ': ' . $result['error']->get_error_message();
+			}
+		}
+		self::notice_and_redirect( $errors ? implode( ' ', $errors ) : 'Data refreshed.', (bool) $errors );
+	}
+
+	public static function scan() {
+		self::authorize( 'a11yengine_scan' );
+		if ( empty( $_POST['confirm_scan'] ) ) {
+			self::notice_and_redirect( 'Confirm that you want to queue a property scan.', true );
+		}
+		$c = self::configured( true );
+		if ( is_wp_error( $c ) ) {
+			self::notice_and_redirect( $c->get_error_message(), true );
+		}
+		if ( get_transient( self::backoff_key( $c ) ) ) {
+			self::notice_and_redirect( 'Requests are temporarily paused after rate limiting. Try again later.', true );
+		}
+		$lock = 'a11ye_scan_' . md5( $c['origin'] . '|' . $c['property_id'] );
+		$existing = get_option( $lock );
+		if ( $existing && (int) $existing < time() - 30 ) {
+			delete_option( $lock );
+		}
+		if ( ! add_option( $lock, time(), '', false ) ) {
+			self::notice_and_redirect( 'A scan was recently requested. Wait before requesting another; check a11yengine for its status.', true );
+		}
+		$result = self::request( 'scans', 'POST', $c );
+		if ( is_wp_error( $result ) ) {
+			self::notice_and_redirect( 'Scan request failed: ' . $result->get_error_message() . ' The scan may nevertheless have been queued; check a11yengine before trying again.', true );
+		}
+		self::notice_and_redirect( 'Scan ' . $result['scan_id'] . ' queued (pending). Completion and page coverage are not yet known.' );
+	}
+}
