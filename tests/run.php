@@ -1,0 +1,438 @@
+<?php
+
+// Standalone contract tests using small WordPress API stubs.
+define('ABSPATH', __DIR__);
+$GLOBALS['options'] = [];
+$GLOBALS['transients'] = [];
+$GLOBALS['responses'] = [];
+$GLOBALS['requests'] = [];
+$GLOBALS['allowed'] = true;
+$GLOBALS['edit_allowed'] = true;
+$GLOBALS['nonce_ok'] = true;
+
+class WP_Error
+{
+    private $message;
+
+    public function __construct($code, $message)
+    {
+        $this->message = $message;
+    }
+
+    public function get_error_message()
+    {
+        return $this->message;
+    }
+}
+class Redirected extends Exception {}
+class Denied extends Exception {}
+function is_wp_error($value)
+{
+    return $value instanceof WP_Error;
+}
+function add_action(...$args) {}
+function add_filter(...$args) {}
+function get_current_blog_id()
+{
+    return 1;
+}
+function get_current_user_id()
+{
+    return 1;
+}
+function get_option($key, $default = false)
+{
+    return $GLOBALS['options'][$key] ?? $default;
+}
+function update_option($key, $value, $autoload = null)
+{
+    $GLOBALS['options'][$key] = $value;
+}
+function add_option($key, $value, $deprecated = '', $autoload = null)
+{
+    if (array_key_exists($key, $GLOBALS['options'])) {
+        return false;
+    }
+    $GLOBALS['options'][$key] = $value;
+
+    return true;
+}
+function delete_option($key)
+{
+    unset($GLOBALS['options'][$key]);
+}
+function get_transient($key)
+{
+    return $GLOBALS['transients'][$key] ?? false;
+}
+function set_transient($key, $value, $expiration)
+{
+    $GLOBALS['transients'][$key] = $value;
+}
+function delete_transient($key)
+{
+    unset($GLOBALS['transients'][$key]);
+}
+function wp_parse_url($url)
+{
+    return parse_url($url);
+}
+function wp_http_validate_url($url)
+{
+    return filter_var($url, FILTER_VALIDATE_URL);
+}
+function untrailingslashit($url)
+{
+    return rtrim($url, '/');
+}
+function wp_safe_remote_request($url, $args)
+{
+    $GLOBALS['requests'][] = [$url, $args];
+    if (! $GLOBALS['responses']) {
+        throw new Exception('Unexpected outbound request: '.$url);
+    }
+
+    return array_shift($GLOBALS['responses']);
+}
+function wp_remote_retrieve_response_code($response)
+{
+    return $response['status'];
+}
+function wp_remote_retrieve_header($response, $name)
+{
+    return $response['headers'][$name] ?? '';
+}
+function wp_remote_retrieve_body($response)
+{
+    return $response['body'];
+}
+function current_user_can(...$args)
+{
+    return $GLOBALS['allowed'] && ($args[0] !== 'edit_post' || $GLOBALS['edit_allowed']);
+}
+function check_admin_referer($action)
+{
+    if (! $GLOBALS['nonce_ok']) {
+        throw new Denied('nonce');
+    }
+}
+function wp_die(...$args)
+{
+    throw new Denied('capability');
+}
+function esc_html__($text, $domain)
+{
+    return esc_html($text);
+}
+function esc_html($text)
+{
+    return htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8');
+}
+function esc_attr($text)
+{
+    return esc_html($text);
+}
+function esc_url($text)
+{
+    return esc_html($text);
+}
+function wp_unslash($text)
+{
+    return stripslashes($text);
+}
+function sanitize_text_field($text)
+{
+    return trim(strip_tags($text));
+}
+function wp_date($format, $time)
+{
+    return gmdate($format, $time);
+}
+function admin_url($path)
+{
+    return 'https://wordpress.example/wp-admin/'.$path;
+}
+function wp_safe_redirect($url)
+{
+    throw new Redirected;
+}
+function get_post_status($id)
+{
+    return 'publish';
+}
+function get_permalink($id)
+{
+    return $id === 42 ? 'https://wordpress.example/about/' : 'https://wordpress.example/contact/';
+}
+function get_edit_post_link($id)
+{
+    return 'https://wordpress.example/wp-admin/post.php?post='.$id;
+}
+function get_queried_object_id()
+{
+    return 42;
+}
+function is_page()
+{
+    return true;
+}
+function nocache_headers()
+{
+    $GLOBALS['no_cache'] = true;
+}
+function wp_create_nonce($action)
+{
+    return 'nonce-'.$action;
+}
+function wp_verify_nonce($nonce, $action)
+{
+    return $nonce === wp_create_nonce($action);
+}
+function add_query_arg($args, $url)
+{
+    return $url.'?'.http_build_query($args);
+}
+function wp_enqueue_style(...$args) {}
+function wp_enqueue_script(...$args) {}
+function plugin_dir_url($file)
+{
+    return 'https://wordpress.example/wp-content/plugins/a11yengine-wordpress/';
+}
+
+require dirname(__DIR__).DIRECTORY_SEPARATOR.'a11yengine-wordpress.php';
+
+function expect($condition, $message)
+{
+    if (! $condition) {
+        throw new Exception($message);
+    }
+}
+function response($status, $body, $headers = [])
+{
+    return ['status' => $status, 'body' => is_string($body) ? $body : json_encode($body), 'headers' => $headers];
+}
+function redirected($callback)
+{
+    try {
+        $callback();
+    } catch (Redirected $e) {
+        return;
+    }
+    throw new Exception('Expected redirect');
+}
+function notice()
+{
+    return $GLOBALS['transients']['a11ye_notice_1'];
+}
+function issue($url, $description = 'Example')
+{
+    return ['id' => 101, 'rule_key' => 'image-alt', 'page_url' => $url, 'severity' => 'high', 'wcag_criteria' => '1.1.1 A', 'description' => $description, 'status' => 'open', 'first_detected_at' => null];
+}
+function payload($issues)
+{
+    return ['property' => ['id' => 7, 'slug' => 'example'], 'data' => $issues, 'generated_at' => '2026-11-14T16:00:00Z'];
+}
+
+$GLOBALS['options'][A11yEngine_WordPress::OPTION] = ['origin' => 'https://api.example', 'key' => 'secret', 'property_id' => '7', 'property_slug' => 'example'];
+$issues = [
+    issue('https://WORDPRESS.example:443/about/#section', '<script>alert(1)</script>'),
+    issue('https://wordpress.example/about/'),
+    issue('https://wordpress.example/about/?lang=fr'),
+    issue('https://evil.example/about/'),
+    issue('https://wordpress.example/About/'),
+];
+expect(count(A11yEngine_WordPress::issues_for_url($issues, 'https://wordpress.example/about/')) === 2, 'Exact public permalinks must match, without equating hosts, path case or query variants.');
+expect(A11yEngine_WordPress::url_key('https://wordpress.example/about') !== A11yEngine_WordPress::url_key('https://wordpress.example/about/'), 'Trailing slashes must remain distinct.');
+expect(A11yEngine_WordPress::url_key('https://wordpress.example/%61bout/') !== A11yEngine_WordPress::url_key('https://wordpress.example/about/'), 'Encoded paths must remain distinct.');
+expect(A11yEngine_WordPress::url_key('https://user@wordpress.example/about/') === false, 'Credentials in URLs must be rejected.');
+expect(is_wp_error(A11yEngine_WordPress::origin('http://api.example')), 'HTTP origin must be rejected.');
+expect(is_wp_error(A11yEngine_WordPress::origin('https://api.example/path')), 'Origin paths must be rejected.');
+
+$GLOBALS['responses'][] = response(200, payload($issues));
+$result = A11yEngine_WordPress::read('issues');
+expect(! is_wp_error($result) && count($result['data']['data']) === 5, 'Valid issues should be read.');
+expect($GLOBALS['requests'][0][0] === 'https://api.example/api/wordpress/properties/example/issues', 'Only documented issue endpoint should be used.');
+expect($GLOBALS['requests'][0][1]['headers']['Authorization'] === 'Bearer secret' && $GLOBALS['requests'][0][1]['redirection'] === 0, 'Credentials must go only in the authorization header, without redirects.');
+A11yEngine_WordPress::read('issues');
+expect(count($GLOBALS['requests']) === 1, 'Cached reads must not refetch per page.');
+
+ob_start();
+A11yEngine_WordPress::page_box((object) ['ID' => 42]);
+$html = ob_get_clean();
+expect(strpos($html, '<script>') === false && strpos($html, '&lt;script&gt;') !== false, 'Remote HTML must be escaped.');
+expect(strpos($html, '2 issues in the fetched priority list') !== false && strpos($html, 'coverage are unknown') !== false, 'Page details must describe priority-list counts and unknown coverage.');
+expect(strpos($html, 'a11ye_issue=101') !== false && strpos($html, 'a11ye_nonce=') !== false, 'Page issues must offer a nonce-protected preview link.');
+ob_start();
+A11yEngine_WordPress::page_column('a11yengine', 43);
+$html = ob_get_clean();
+expect(strpos($html, 'No issues in the fetched top-50 list; coverage unknown') !== false && stripos($html, 'passed') === false, 'An unmatched page must not be reported as passed.');
+
+$_GET = ['a11ye_issue' => '101', 'a11ye_nonce' => wp_create_nonce('a11yengine_preview_42_101')];
+$GLOBALS['allowed'] = false;
+$before = count($GLOBALS['requests']);
+try {
+    A11yEngine_WordPress::prepare_preview();
+    throw new Exception('Missing preview capability check');
+} catch (Denied $e) {
+    expect($e->getMessage() === 'capability', 'Preview capability must be checked.');
+}
+expect(count($GLOBALS['requests']) === $before, 'Unauthorized previews must not fetch findings.');
+$GLOBALS['allowed'] = true;
+$GLOBALS['edit_allowed'] = false;
+try {
+    A11yEngine_WordPress::prepare_preview();
+    throw new Exception('Missing post capability check');
+} catch (Denied $e) {
+    expect($e->getMessage() === 'capability', 'Preview requires permission to edit the page.');
+}
+expect(count($GLOBALS['requests']) === $before, 'Users unable to edit the page must not fetch findings.');
+$GLOBALS['edit_allowed'] = true;
+$_GET['a11ye_nonce'] = 'wrong';
+try {
+    A11yEngine_WordPress::prepare_preview();
+    throw new Exception('Missing preview nonce check');
+} catch (Denied $e) {
+    expect($e->getMessage() === 'capability', 'Preview nonce must be checked.');
+}
+expect(count($GLOBALS['requests']) === $before, 'Invalid nonces must not fetch findings.');
+$_GET['a11ye_nonce'] = wp_create_nonce('a11yengine_preview_42_101');
+$finding_payload = [
+    'property' => ['id' => 7, 'slug' => 'example'],
+    'issue_id' => 101,
+    'page_url' => 'https://wordpress.example/about/',
+    'scan' => ['id' => 12, 'completed_at' => '2026-11-14T16:00:00Z', 'is_journey' => false],
+    'data' => [['id' => 33, 'element_identifier' => '#example', 'message' => '<script>alert(1)</script>', 'detected_at' => '2026-11-14T15:59:00Z', 'journey_step_key' => null, 'journey_step_label' => null]],
+    'truncated' => false,
+    'generated_at' => '2026-11-14T16:00:00Z',
+];
+$GLOBALS['responses'][] = response(200, $finding_payload);
+A11yEngine_WordPress::prepare_preview();
+$last = end($GLOBALS['requests']);
+expect($last[0] === 'https://api.example/api/wordpress/properties/example/issues/101/findings', 'Preview must use the scoped findings endpoint.');
+expect(! empty($GLOBALS['no_cache']) && defined('DONOTCACHEPAGE') && DONOTCACHEPAGE, 'Preview must request private, non-cached delivery.');
+ob_start();
+A11yEngine_WordPress::render_preview();
+$preview = ob_get_clean();
+expect(strpos($preview, '<script>') === false && strpos($preview, '&lt;script&gt;') !== false, 'Finding messages must be escaped.');
+expect(strpos($preview, 'data-selector="#example"') !== false && strpos($preview, 'possible location') !== false && strpos($preview, 'secret') === false, 'Preview must provide a selector without exposing the API key or asserting an exact match.');
+$finding_payload['page_url'] = 'https://other.example/about/';
+$GLOBALS['responses'][] = response(200, $finding_payload);
+A11yEngine_WordPress::prepare_preview();
+ob_start();
+A11yEngine_WordPress::render_preview();
+$preview = ob_get_clean();
+expect(strpos($preview, 'does not match this page') !== false && strpos($preview, 'data-selector') === false, 'Findings from another page must not be highlighted.');
+$finding_payload['page_url'] = 'https://wordpress.example/about/';
+$finding_payload['scan']['is_journey'] = true;
+$GLOBALS['responses'][] = response(200, $finding_payload);
+A11yEngine_WordPress::prepare_preview();
+ob_start();
+A11yEngine_WordPress::render_preview();
+$preview = ob_get_clean();
+expect(strpos($preview, 'highlighting is unavailable') !== false && strpos($preview, 'data-selector') === false, 'Journey findings must not be located in the ordinary page state.');
+$finding_payload['scan']['is_journey'] = false;
+$finding_payload['issue_id'] = 999;
+$GLOBALS['responses'][] = response(200, $finding_payload);
+A11yEngine_WordPress::prepare_preview();
+ob_start();
+A11yEngine_WordPress::render_preview();
+$preview = ob_get_clean();
+expect(strpos($preview, 'invalid or unexpected response') !== false && strpos($preview, 'data-selector') === false, 'Mismatched issue responses must be rejected.');
+$finding_payload['issue_id'] = 101;
+$finding_payload['data'][0]['detected_at'] = ['invalid'];
+$GLOBALS['responses'][] = response(200, $finding_payload);
+A11yEngine_WordPress::prepare_preview();
+ob_start();
+A11yEngine_WordPress::render_preview();
+$preview = ob_get_clean();
+expect(strpos($preview, 'invalid or unexpected response') !== false && strpos($preview, 'data-selector') === false, 'Malformed finding metadata must be rejected.');
+$_GET = [];
+
+$GLOBALS['responses'][] = response(401, []);
+$stale = A11yEngine_WordPress::read('issues', true);
+expect(! is_wp_error($stale) && is_wp_error($stale['error']) && count($stale['data']['data']) === 5, 'Authentication errors must retain and label stale cached data.');
+expect((bool) array_filter($GLOBALS['transients'], function ($value) {
+    return is_array($value) && ! empty($value['refresh_failed']);
+}), 'A failed forced refresh must persist the stale marker across redirects.');
+$GLOBALS['responses'][] = response(200, '{bad json');
+$malformed = A11yEngine_WordPress::read('issues', true);
+expect(is_wp_error($malformed['error']), 'Invalid JSON must be an explicit error.');
+$GLOBALS['responses'][] = response(200, ['property' => 'invalid', 'data' => [], 'generated_at' => 'now']);
+$malformed = A11yEngine_WordPress::read('issues', true);
+expect(is_wp_error($malformed['error']), 'Invalid response shape must be an explicit error.');
+$GLOBALS['responses'][] = response(200, payload(array_fill(0, 51, issue('https://wordpress.example/about/'))));
+expect(is_wp_error(A11yEngine_WordPress::read('issues', true)['error']), 'A response exceeding the documented cap must be rejected.');
+foreach ([403, 404, 500] as $status) {
+    $GLOBALS['responses'][] = response($status, []);
+    expect(is_wp_error(A11yEngine_WordPress::read('issues', true)['error']), 'HTTP '.$status.' must be surfaced, not replaced with an empty list.');
+}
+$GLOBALS['responses'][] = new WP_Error('timeout', 'secret transport details');
+$timeout = A11yEngine_WordPress::read('issues', true);
+expect(is_wp_error($timeout['error']) && strpos($timeout['error']->get_error_message(), 'secret') === false, 'A timeout must be explicit without leaking transport details.');
+
+$GLOBALS['responses'][] = response(200, ['property' => ['id' => 7, 'slug' => 'example'], 'risk_score' => null, 'snapshot_date' => null, 'issue_counts' => ['critical' => 0, 'high' => 0, 'medium' => 0, 'low' => 0, 'total' => 0], 'generated_at' => 'now']);
+$risk = A11yEngine_WordPress::read('risk-summary');
+expect($risk['data']['risk_score'] === null, 'A missing snapshot must not become zero risk.');
+$GLOBALS['responses'][] = response(429, [], ['retry-after' => '120']);
+A11yEngine_WordPress::read('risk-summary', true);
+$before = count($GLOBALS['requests']);
+$backoff = A11yEngine_WordPress::read('issues', true);
+expect(count($GLOBALS['requests']) === $before && is_wp_error($backoff['error']), '429 must back off across resources.');
+
+// Remove the simulated backoff before testing an explicitly requested scan.
+foreach ($GLOBALS['transients'] as $key => $value) {
+    if ($value === true) {
+        unset($GLOBALS['transients'][$key]);
+    }
+}
+$_POST = ['confirm_scan' => '1'];
+$GLOBALS['allowed'] = false;
+try {
+    A11yEngine_WordPress::scan();
+    throw new Exception('Missing capability check');
+} catch (Denied $e) {
+    expect($e->getMessage() === 'capability', 'Capability must be checked.');
+}
+$GLOBALS['allowed'] = true;
+$GLOBALS['nonce_ok'] = false;
+try {
+    A11yEngine_WordPress::scan();
+    throw new Exception('Missing nonce check');
+} catch (Denied $e) {
+    expect($e->getMessage() === 'nonce', 'Nonce must be checked.');
+}
+$GLOBALS['nonce_ok'] = true;
+$GLOBALS['responses'][] = response(201, ['scan_id' => 99, 'property' => ['id' => 7, 'slug' => 'example'], 'status' => 'pending']);
+redirected(['A11yEngine_WordPress', 'scan']);
+$last = end($GLOBALS['requests']);
+expect($last[0] === 'https://api.example/api/wordpress/properties/example/scans' && $last[1]['method'] === 'POST' && $last[1]['body'] === '{}', 'Scan must use the documented endpoint and empty JSON body.');
+expect(strpos(notice()['message'], 'queued (pending)') !== false && strpos(notice()['message'], 'Completion') !== false, 'Scan acceptance must be described as queued, not completed.');
+$before = count($GLOBALS['requests']);
+redirected(['A11yEngine_WordPress', 'scan']);
+expect(count($GLOBALS['requests']) === $before && notice()['error'], 'Rapid repeated scan requests must not send another POST.');
+foreach (array_keys($GLOBALS['options']) as $key) {
+    if (strpos($key, 'a11ye_scan_') === 0) {
+        unset($GLOBALS['options'][$key]);
+    }
+}
+$GLOBALS['responses'][] = new WP_Error('timeout', 'timeout');
+$before = count($GLOBALS['requests']);
+redirected(['A11yEngine_WordPress', 'scan']);
+expect(count($GLOBALS['requests']) === $before + 1 && notice()['error'] && strpos(notice()['message'], 'may nevertheless have been queued') !== false, 'An ambiguous scan failure must not retry or claim it was not queued.');
+
+$_POST = ['origin' => 'https://other.example', 'api_key' => ''];
+redirected(['A11yEngine_WordPress', 'save_connection']);
+expect(notice()['error'] && $GLOBALS['options'][A11yEngine_WordPress::OPTION]['origin'] === 'https://api.example', 'Changing deployment must not silently forward the old key.');
+
+$GLOBALS['responses'][] = response(200, ['data' => [['id' => 8, 'slug' => 'another', 'name' => 'Another', 'base_url' => 'https://wordpress.example/']], 'generated_at' => 'now']);
+$_POST = ['property_id' => '999'];
+redirected(['A11yEngine_WordPress', 'save_property']);
+expect(notice()['error'] && $GLOBALS['options'][A11yEngine_WordPress::OPTION]['property_id'] === '7', 'An unlisted property cannot be selected.');
+$_POST = ['property_id' => '8'];
+redirected(['A11yEngine_WordPress', 'save_property']);
+expect(! notice()['error'] && $GLOBALS['options'][A11yEngine_WordPress::OPTION]['property_slug'] === 'another', 'Explicit selection must persist both the listed ID and slug.');
+$GLOBALS['responses'][] = response(404, []);
+$missing = A11yEngine_WordPress::read('issues');
+expect(is_wp_error($missing) && strpos($missing->get_error_message(), 'Property not found') !== false, 'A missing property without cache must not become an empty list.');
+
+echo "All focused contract tests passed.\n";

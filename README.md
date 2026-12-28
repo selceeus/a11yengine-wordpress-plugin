@@ -1,0 +1,29 @@
+# A11yEngine for WordPress
+
+Standalone WordPress admin integration using the dedicated WordPress REST routes in a11yengine. It does not use MCP.
+
+## Installation
+
+1. Copy the `a11yengine-wordpress` directory to `wp-content/plugins/`, or zip that directory and upload it through **Plugins > Add New > Upload Plugin**.
+2. Activate **A11yEngine for WordPress**. WordPress 6.0+ and PHP 7.4+ are required.
+3. In a11yengine, create an API key with the `wordpress` scope and save its one-time value.
+4. As a WordPress administrator, open **Accessibility**. Enter the public HTTPS origin of the a11yengine deployment (not the WordPress site URL) and the key. Outbound connections must be allowed by the host; WordPress's safe HTTP API validates the destination and TLS. Redirects are disabled.
+5. Explicitly select and confirm the property whose base URL corresponds to the site's public URL. Review the selected property if site URLs or a11yengine properties change.
+
+Only users with `manage_options` can configure the connection, view the integration, or queue scans. Page details additionally require permission to edit that page. The API key is stored in a non-autoloaded WordPress database option, not in browser JavaScript or page markup; administrators with database access or backups can read it. Restrict database and backup access. Keys are agency-wide: selecting a property is not an authorization boundary. Rotate or revoke the key in a11yengine when appropriate. Enter a key explicitly when changing the deployment origin.
+
+## Using the integration
+
+The overview shows property-wide counts and the latest risk snapshot, if any. Counts and snapshots may represent different times. **Pages > All Pages** and the page editor show issues matched to a published page's public permalink. Matching normalizes host casing, default ports and fragments only; it preserves path case, encoding, query strings and trailing slashes. Other hosts, aliases, redirects, multilingual variants and non-page URLs are not automatically mapped; unmatched issues are shown on the overview. No page is certified as accessible or passed.
+
+The issues endpoint returns **at most 50 priority issues for the entire property**, not a complete list or page coverage. Empty or unmatched results do not prove a page was scanned or has no issues. Issue counts on pages refer only to this fetched list. The generated time is not a scan completion time.
+
+For a published page, choose **Preview locations** beside an issue to open an authenticated, non-cached view of findings from the latest completed scan in which that issue was detected. Select a finding to highlight a possible matching element. Check the finding details and scan date: selectors can become stale, and a matching element is not guaranteed to be the original one. Journey findings cannot be highlighted because their required page state may differ. The preview shows at most 100 findings and reports when more exist; it does not establish current scan coverage. Page and asset caches must respect logged-in requests and the `DONOTCACHEPAGE` constant.
+
+Read responses are cached for five minutes. If a refresh fails, available cached data (retained for up to one day) is explicitly labeled stale with the error. A 429 pauses requests according to `Retry-After`, or for 60 seconds when no usable header is supplied. Cache identity includes the site, deployment, key and property. The **Refresh data** button requests fresh data.
+
+**Queue property scan** requires explicit confirmation and queues the whole property using its default configuration. A pending response is not a completed scan. There is no WordPress REST scan-status endpoint. Ambiguous failures may still have queued a scan; check a11yengine before retrying. Rapid duplicate requests are blocked for 30 seconds; this is not a server-side idempotency guarantee.
+
+## Tests
+
+From the plugin directory, run `php tests/run.php`. The focused PHP tests use WordPress API stubs rather than a live WordPress installation or a11yengine server. The browser test requires Playwright and its Chromium browser; with Playwright available to Node, run `node --test tests/preview.test.cjs`. Verify the complete integration and caching behavior on a staging site.
