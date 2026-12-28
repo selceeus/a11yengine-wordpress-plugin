@@ -25,6 +25,14 @@ Replace the example with the exact local origin, including its scheme and any po
 
 The exception applies only to the configured origin while WordPress is in the `local` environment. Do not copy these settings to production.
 
+## GitHub updates
+
+The plugin includes Plugin Update Checker 6.0 and checks the public GitHub repository for version tags. WordPress administrators can install available updates through the usual Plugins or Updates screens. GitHub must be reachable from the WordPress server. The library checks periodically; use **Check for updates** on the Plugins screen to request an immediate check.
+
+To publish an update, increase the `Version` header in `a11yengine-wordpress.php`, commit the change along with the bundled `vendor` directory and `composer.lock`, then create and push a matching tag such as `v1.0.1`. The tagged source archive must contain the entire plugin, including `vendor`. The header and tag must match, and the new version must be greater than the installed version. Do not create alpha, beta, or release-candidate version tags in this repository: tag detection can offer them to users. Normal pushes to `main` do not trigger updates.
+
+Install this update-enabled plugin manually once on existing sites; older installations cannot discover updates until they have the checker. Creating a tag does not automatically install an update, and the updater does not change version numbers for you.
+
 ## Using the integration
 
 The overview shows property-wide counts and the latest risk snapshot, if any. Counts and snapshots may represent different times. **Pages > All Pages** and the page editor show issues matched to a published page's public permalink. Matching normalizes host casing, default ports and fragments only; it preserves path case, encoding, query strings and trailing slashes. Other hosts, aliases, redirects, multilingual variants and non-page URLs are not automatically mapped; unmatched issues are shown on the overview. No page is certified as accessible or passed.
@@ -39,4 +47,4 @@ Read responses are cached for five minutes. If a refresh fails, available cached
 
 ## Tests
 
-From the plugin directory, run `php tests/run.php`. The focused PHP tests use WordPress API stubs rather than a live WordPress installation or a11yengine server. The browser test requires Playwright and its Chromium browser; with Playwright available to Node, run `node --test tests/preview.test.cjs`. Verify the complete integration and caching behavior on a staging site.
+From the plugin directory, run `php tests/run.php` and `php tests/update-checker.php`. The focused PHP tests use WordPress API stubs rather than a live WordPress installation or a11yengine server. The browser test requires Playwright and its Chromium browser; with Playwright available to Node, run `node --test tests/preview.test.cjs`. Verify the complete integration and caching behavior on a staging site.

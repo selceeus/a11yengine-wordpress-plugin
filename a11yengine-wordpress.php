@@ -34,6 +34,7 @@ final class A11yEngine_WordPress {
 	private static $preview = null;
 
 	public static function register() {
+		add_action( 'plugins_loaded', array( __CLASS__, 'init_updates' ) );
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
 		add_action( 'admin_post_a11yengine_connection', array( __CLASS__, 'save_connection' ) );
 		add_action( 'admin_post_a11yengine_property', array( __CLASS__, 'save_property' ) );
@@ -43,6 +44,23 @@ final class A11yEngine_WordPress {
 		add_action( 'manage_pages_custom_column', array( __CLASS__, 'page_column' ), 10, 2 );
 		add_action( 'add_meta_boxes_page', array( __CLASS__, 'add_page_box' ) );
 		add_action( 'template_redirect', array( __CLASS__, 'prepare_preview' ) );
+	}
+
+	public static function init_updates() {
+		require_once __DIR__ . '/vendor/yahnis-elsts/plugin-update-checker/plugin-update-checker.php';
+
+		$checker = \YahnisElsts\PluginUpdateChecker\v6\PucFactory::buildUpdateChecker(
+			'https://github.com/selceeus/a11yengine-wordpress-plugin',
+			A11YENGINE_WORDPRESS_FILE,
+			'a11yengine-wordpress'
+		);
+
+		add_filter(
+			$checker->getUniqueName( 'vcs_update_detection_strategies' ),
+			static function ( $strategies ) {
+				return array_intersect_key( $strategies, array( 'latest_tag' => true ) );
+			}
+		);
 	}
 }
 
