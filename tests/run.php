@@ -2,6 +2,9 @@
 
 // Standalone contract tests using small WordPress API stubs.
 define('ABSPATH', __DIR__);
+if (($argv[2] ?? '') !== 'unconfigured') {
+    define('A11YENGINE_LOCAL_ORIGIN', ($argv[1] ?? 'http').'://a11yengine.local:8000');
+}
 $GLOBALS['options'] = [];
 $GLOBALS['transients'] = [];
 $GLOBALS['responses'] = [];
@@ -12,6 +15,8 @@ $GLOBALS['nonce_ok'] = true;
 $GLOBALS['hooks'] = [];
 $GLOBALS['enqueued_styles'] = [];
 $GLOBALS['enqueued_scripts'] = [];
+$GLOBALS['environment_type'] = 'production';
+$GLOBALS['filters'] = [];
 
 class WP_Error
 {
@@ -40,6 +45,28 @@ function add_action(...$args)
 function add_filter(...$args)
 {
     $GLOBALS['hooks'][] = $args;
+    $GLOBALS['filters'][$args[0]][] = $args[1];
+}
+function remove_filter($hook, $callback, $priority = 10)
+{
+    $GLOBALS['filters'][$hook] = array_values(array_filter(
+        $GLOBALS['filters'][$hook] ?? [],
+        function ($registered) use ($callback) {
+            return $registered !== $callback;
+        }
+    ));
+}
+function apply_test_filters($hook, $value, ...$args)
+{
+    foreach ($GLOBALS['filters'][$hook] ?? [] as $callback) {
+        $value = $callback($value, ...$args);
+    }
+
+    return $value;
+}
+function wp_get_environment_type()
+{
+    return $GLOBALS['environment_type'];
 }
 function get_current_blog_id()
 {
@@ -88,7 +115,19 @@ function wp_parse_url($url)
 }
 function wp_http_validate_url($url)
 {
-    return filter_var($url, FILTER_VALIDATE_URL);
+    if (! filter_var($url, FILTER_VALIDATE_URL)) {
+        return false;
+    }
+    $parts = parse_url($url);
+    if (substr(strtolower($parts['host']), -6) === '.local'
+        && ! apply_test_filters('http_request_host_is_external', false, $parts['host'], $url)) {
+        return false;
+    }
+    if (isset($parts['port']) && ! in_array($parts['port'], apply_test_filters('http_allowed_safe_ports', [80, 443, 8080], $parts['host'], $url), true)) {
+        return false;
+    }
+
+    return $url;
 }
 function untrailingslashit($url)
 {
@@ -97,6 +136,12 @@ function untrailingslashit($url)
 function wp_safe_remote_request($url, $args)
 {
     $GLOBALS['requests'][] = [$url, $args];
+    if (! wp_http_validate_url($url)) {
+        return new WP_Error('unsafe', 'Unsafe URL');
+    }
+    if (isset($GLOBALS['during_request'])) {
+        ($GLOBALS['during_request'])($url);
+    }
     if (! $GLOBALS['responses']) {
         throw new Exception('Unexpected outbound request: '.$url);
     }
@@ -210,6 +255,8 @@ function wp_enqueue_script(...$args)
     $GLOBALS['enqueued_scripts'][] = $args;
 }
 function add_meta_box(...$args) {}
+function wp_nonce_field($action) {}
+function submit_button($text, $type = 'primary') {}
 function plugin_dir_url($file)
 {
     expect($file === dirname(__DIR__).DIRECTORY_SEPARATOR.'a11yengine-wordpress.php', 'Asset URLs must be based on the plugin entry point.');
@@ -257,6 +304,10 @@ foreach (['admin_menu', 'admin_post_a11yengine_connection', 'admin_post_a11yengi
 }
 A11yEngine_WordPress::add_page_box((object) ['ID' => 42]);
 expect(end($GLOBALS['enqueued_scripts'])[1] === 'https://wordpress.example/wp-content/plugins/a11yengine-wordpress/js/preview.js', 'Editor must enqueue the relocated preview script.');
+ob_start();
+A11yEngine_WordPress::overview();
+$overview = ob_get_clean();
+expect(strpos($overview, '<label for="a11ye-origin">a11yengine origin</label>') !== false && strpos($overview, 'aria-describedby="a11ye-origin-help"') !== false && strpos($overview, 'Local .local origins require local development configuration.') !== false, 'Origin input must have a scheme-neutral label and accessible connection instructions.');
 
 $GLOBALS['options'][A11yEngine_WordPress::OPTION] = ['origin' => 'https://api.example', 'key' => 'secret', 'property_id' => '7', 'property_slug' => 'example'];
 $issues = [
@@ -461,5 +512,75 @@ expect(! notice()['error'] && $GLOBALS['options'][A11yEngine_WordPress::OPTION][
 $GLOBALS['responses'][] = response(404, []);
 $missing = A11yEngine_WordPress::read('issues');
 expect(is_wp_error($missing) && strpos($missing->get_error_message(), 'Property not found') !== false, 'A missing property without cache must not become an empty list.');
+
+$localOrigin = ($argv[1] ?? 'http').'://a11yengine.local:8000';
+expect(is_wp_error(A11yEngine_WordPress::origin($localOrigin)), 'Local origins must be rejected outside the local environment.');
+$GLOBALS['environment_type'] = 'local';
+if (! defined('A11YENGINE_LOCAL_ORIGIN')) {
+    expect(is_wp_error(A11yEngine_WordPress::origin($localOrigin)), 'Local origins must require an explicit configuration constant.');
+    $GLOBALS['options'][A11yEngine_WordPress::OPTION] = ['origin' => $localOrigin, 'key' => 'local-test-key', 'property_id' => '7', 'property_slug' => 'example'];
+    $before = count($GLOBALS['requests']);
+    expect(is_wp_error(A11yEngine_WordPress::read('issues', true)) && count($GLOBALS['requests']) === $before, 'Unconfigured local origins must never reach the HTTP client.');
+    echo "All focused contract tests passed.\n";
+    return;
+}
+expect(A11yEngine_WordPress::origin($localOrigin.'/') === $localOrigin, 'The explicitly configured local origin must be accepted.');
+foreach ([
+    'http://other.local:8000',
+    'https://other.local:8000',
+    'http://a11yengine.local:8001',
+    (($argv[1] ?? 'http') === 'https' ? 'http' : 'https').'://a11yengine.local:8000',
+    $localOrigin.'/path',
+    $localOrigin.'?q=1',
+    $localOrigin.'#fragment',
+    str_replace('://', '://user:pass@', $localOrigin),
+    'http://example.com',
+    'http://127.0.0.1:8000',
+] as $invalid) {
+    expect(is_wp_error(A11yEngine_WordPress::origin($invalid)), 'Unapproved or malformed local origin must be rejected: '.$invalid);
+}
+expect(empty($GLOBALS['filters']['http_request_host_is_external']) && empty($GLOBALS['filters']['http_allowed_safe_ports']), 'Local validation must remove its scoped HTTP filters.');
+
+$_POST = ['origin' => $localOrigin, 'api_key' => 'local-test-key'];
+redirected(['A11yEngine_WordPress', 'save_connection']);
+expect(! notice()['error'] && $GLOBALS['options'][A11yEngine_WordPress::OPTION]['origin'] === $localOrigin, 'Saving an approved local connection must succeed.');
+
+$GLOBALS['options'][A11yEngine_WordPress::OPTION] = [
+    'origin' => $localOrigin,
+    'key' => 'local-test-key',
+    'property_id' => '7',
+    'property_slug' => 'example',
+];
+$GLOBALS['during_request'] = function ($url) {
+    expect(! wp_http_validate_url(A11YENGINE_LOCAL_ORIGIN.'/other'), 'Local HTTP exceptions must apply only to the exact API request.');
+    expect(! wp_http_validate_url('http://other.local:8000/api/wordpress/properties'), 'Local HTTP exceptions must not apply to other hosts.');
+};
+$GLOBALS['responses'][] = response(200, payload([issue('https://wordpress.example/about/')]));
+$localResult = A11yEngine_WordPress::read('issues', true);
+unset($GLOBALS['during_request']);
+expect(! is_wp_error($localResult) && ! $localResult['error'], 'Approved local origin must complete safe API requests.');
+$last = end($GLOBALS['requests']);
+expect($last[0] === $localOrigin.'/api/wordpress/properties/example/issues', 'Local request must use the configured origin.');
+expect($last[1]['headers']['Authorization'] === 'Bearer local-test-key' && $last[1]['redirection'] === 0 && ! isset($last[1]['sslverify']), 'Local requests must keep redirects disabled and HTTPS verification enabled.');
+expect(empty($GLOBALS['filters']['http_request_host_is_external']) && empty($GLOBALS['filters']['http_allowed_safe_ports']), 'Local requests must remove their scoped HTTP filters.');
+expect(! wp_http_validate_url($localOrigin.'/other'), 'Local HTTP exceptions must not leak to other requests.');
+$GLOBALS['during_request'] = function () {
+    throw new Exception('Simulated request failure');
+};
+try {
+    A11yEngine_WordPress::read('risk-summary', true);
+    throw new Exception('Expected request failure');
+} catch (Exception $error) {
+    expect($error->getMessage() === 'Simulated request failure', 'Request exceptions must propagate.');
+}
+unset($GLOBALS['during_request']);
+expect(empty($GLOBALS['filters']['http_request_host_is_external']) && empty($GLOBALS['filters']['http_allowed_safe_ports']), 'Local HTTP exceptions must be removed after request exceptions.');
+$GLOBALS['options'][A11yEngine_WordPress::OPTION]['origin'] = 'http://other.local:8000';
+$before = count($GLOBALS['requests']);
+expect(is_wp_error(A11yEngine_WordPress::read('issues', true)) && count($GLOBALS['requests']) === $before, 'An unapproved stored local origin must not reach the HTTP client.');
+$GLOBALS['options'][A11yEngine_WordPress::OPTION]['origin'] = $localOrigin;
+$GLOBALS['environment_type'] = 'production';
+$before = count($GLOBALS['requests']);
+expect(is_wp_error(A11yEngine_WordPress::read('issues', true)) && count($GLOBALS['requests']) === $before, 'Stored local settings must not bypass production protections.');
 
 echo "All focused contract tests passed.\n";

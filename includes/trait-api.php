@@ -13,21 +13,74 @@ trait A11yEngine_Api {
 		if ( empty( $c['origin'] ) || empty( $c['key'] ) ) {
 			return new WP_Error( 'configuration', 'Configure the a11yengine origin and API key first.' );
 		}
+		$parts = wp_parse_url( $c['origin'] );
+		if ( ! is_array( $parts ) || empty( $parts['scheme'] ) || empty( $parts['host'] ) ) {
+			return new WP_Error( 'configuration', 'The configured a11yengine origin is invalid.' );
+		}
+		if ( strtolower( $parts['scheme'] ) !== 'https' || substr( strtolower( $parts['host'] ), -6 ) === '.local' ) {
+			$origin = self::origin( $c['origin'] );
+			if ( is_wp_error( $origin ) ) {
+				return $origin;
+			}
+		}
 		if ( $property && ( empty( $c['property_slug'] ) || empty( $c['property_id'] ) ) ) {
 			return new WP_Error( 'property', 'Select a property first.' );
 		}
 		return $c;
 	}
 
-	/** Accept only an HTTPS origin, without credentials, path, query, or fragment. */
+	private static function local_development_origin( $value ) {
+		if ( wp_get_environment_type() !== 'local' || ! defined( 'A11YENGINE_LOCAL_ORIGIN' ) || ! is_string( A11YENGINE_LOCAL_ORIGIN ) ) {
+			return false;
+		}
+		$parts = wp_parse_url( $value );
+		if ( ! is_array( $parts ) || empty( $parts['scheme'] ) || empty( $parts['host'] )
+			|| ! in_array( strtolower( $parts['scheme'] ), array( 'http', 'https' ), true )
+			|| ! preg_match( '/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+local$/iD', $parts['host'] )
+			|| isset( $parts['user'] ) || isset( $parts['pass'] ) || isset( $parts['query'] ) || isset( $parts['fragment'] )
+			|| ( isset( $parts['path'] ) && $parts['path'] !== '' && $parts['path'] !== '/' ) ) {
+			return false;
+		}
+		return strtolower( untrailingslashit( $value ) ) === strtolower( untrailingslashit( A11YENGINE_LOCAL_ORIGIN ) );
+	}
+
+	private static function with_local_http_access( $url, $callback ) {
+		$allow_host = function ( $allowed, $host, $candidate ) use ( $url ) {
+			return $candidate === $url ? true : $allowed;
+		};
+		$allow_port = function ( $ports, $host, $candidate ) use ( $url ) {
+			$parts = wp_parse_url( $url );
+			if ( $candidate === $url && is_array( $ports ) && isset( $parts['port'] ) ) {
+				$ports[] = $parts['port'];
+			}
+			return $ports;
+		};
+		add_filter( 'http_request_host_is_external', $allow_host, 10, 3 );
+		add_filter( 'http_allowed_safe_ports', $allow_port, 10, 3 );
+		try {
+			return $callback();
+		} finally {
+			remove_filter( 'http_request_host_is_external', $allow_host, 10 );
+			remove_filter( 'http_allowed_safe_ports', $allow_port, 10 );
+		}
+	}
+
+	/** Accept a public HTTPS origin or an explicitly configured local development origin. */
 	public static function origin( $value ) {
 		$value = trim( $value );
 		$parts = wp_parse_url( $value );
-		if ( ! is_array( $parts ) || empty( $parts['host'] ) || ! isset( $parts['scheme'] ) || strtolower( $parts['scheme'] ) !== 'https'
+		$local = self::local_development_origin( $value );
+		if ( ! is_array( $parts ) || empty( $parts['host'] ) || ! isset( $parts['scheme'] )
+			|| ( ! $local && ( strtolower( $parts['scheme'] ) !== 'https' || substr( strtolower( $parts['host'] ), -6 ) === '.local' ) )
 			|| isset( $parts['user'] ) || isset( $parts['pass'] ) || isset( $parts['query'] ) || isset( $parts['fragment'] )
-			|| ( isset( $parts['path'] ) && $parts['path'] !== '' && $parts['path'] !== '/' )
-			|| ! wp_http_validate_url( $value ) ) {
-			return new WP_Error( 'origin', 'Enter a publicly reachable HTTPS origin without a path, credentials, query, or fragment.' );
+			|| ( isset( $parts['path'] ) && $parts['path'] !== '' && $parts['path'] !== '/' ) ) {
+			return new WP_Error( 'origin', 'Enter a public HTTPS origin without a path, credentials, query, or fragment. Local .local origins require local development configuration.' );
+		}
+		$valid = $local ? self::with_local_http_access( $value, function () use ( $value ) {
+			return wp_http_validate_url( $value );
+		} ) : wp_http_validate_url( $value );
+		if ( ! $valid ) {
+			return new WP_Error( 'origin', 'The a11yengine origin could not be validated. Check the hostname, port, and local development configuration.' );
 		}
 		return untrailingslashit( $value );
 	}
@@ -85,7 +138,14 @@ trait A11yEngine_Api {
 			$args['headers']['Content-Type'] = 'application/json';
 			$args['body'] = '{}';
 		}
-		$response = wp_safe_remote_request( $c['origin'] . self::endpoint( $resource, $c ), $args );
+		$url = $c['origin'] . self::endpoint( $resource, $c );
+		if ( self::local_development_origin( $c['origin'] ) ) {
+			$response = self::with_local_http_access( $url, function () use ( $url, $args ) {
+				return wp_safe_remote_request( $url, $args );
+			} );
+		} else {
+			$response = wp_safe_remote_request( $url, $args );
+		}
 		if ( is_wp_error( $response ) ) {
 			return new WP_Error( 'transport', 'Could not reach a11yengine. Check the connection and try again.' );
 		}

@@ -38,7 +38,7 @@ trait A11yEngine_Admin_Overview {
 		}
 		echo '<h2>Connection</h2><p>The API key is stored on the WordPress server and grants agency-wide access. Use a key with the wordpress scope.</p>';
 		self::form_open( 'a11yengine_connection', 'a11yengine_connection' );
-		echo '<p><label for="a11ye-origin">a11yengine HTTPS origin</label><br><input class="regular-text" type="url" required id="a11ye-origin" name="origin" value="' . esc_attr( isset( $c['origin'] ) ? $c['origin'] : '' ) . '" placeholder="https://a11yengine.example"></p>';
+		echo '<p><label for="a11ye-origin">a11yengine origin</label><br><input class="regular-text" type="url" required id="a11ye-origin" name="origin" aria-describedby="a11ye-origin-help" value="' . esc_attr( isset( $c['origin'] ) ? $c['origin'] : '' ) . '" placeholder="https://a11yengine.example"><br><span id="a11ye-origin-help">Use a public HTTPS origin. Local .local origins require local development configuration.</span></p>';
 		echo '<p><label for="a11ye-key">API key</label><br><input class="regular-text" type="password" id="a11ye-key" name="api_key" autocomplete="new-password"';
 		if ( empty( $c['key'] ) ) {
 			echo ' required';

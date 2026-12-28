@@ -12,6 +12,19 @@ Standalone WordPress admin integration using the dedicated WordPress REST routes
 
 Only users with `manage_options` can configure the connection, view the integration, or queue scans. Page details additionally require permission to edit that page. The API key is stored in a non-autoloaded WordPress database option, not in browser JavaScript or page markup; administrators with database access or backups can read it. Restrict database and backup access. Keys are agency-wide: selecting a property is not an authorization boundary. Rotate or revoke the key in a11yengine when appropriate. Enter a key explicitly when changing the deployment origin.
 
+## Local development
+
+For a WordPress test site running locally, explicitly opt in to one `.local` A11yEngine origin in the site's `wp-config.php`, before the line that loads `wp-settings.php`:
+
+```php
+define( 'WP_ENVIRONMENT_TYPE', 'local' );
+define( 'A11YENGINE_LOCAL_ORIGIN', 'http://a11yengine.local' );
+```
+
+Replace the example with the exact local origin, including its scheme and any port. If `WP_ENVIRONMENT_TYPE` is already defined, set its existing value to `local` rather than defining it twice. Enter the same origin in **Accessibility** and use a test API key. Both HTTP and HTTPS are supported, but HTTP sends the API key without encryption: use it only on an isolated local test system and never with production credentials. HTTPS certificate verification remains enabled, so the certificate must be trusted by PHP on the WordPress host. The hostname must resolve from WordPress, and local API requests do not follow redirects.
+
+The exception applies only to the configured origin while WordPress is in the `local` environment. Do not copy these settings to production.
+
 ## Using the integration
 
 The overview shows property-wide counts and the latest risk snapshot, if any. Counts and snapshots may represent different times. **Pages > All Pages** and the page editor show issues matched to a published page's public permalink. Matching normalizes host casing, default ports and fragments only; it preserves path case, encoding, query strings and trailing slashes. Other hosts, aliases, redirects, multilingual variants and non-page URLs are not automatically mapped; unmatched issues are shown on the overview. No page is certified as accessible or passed.
