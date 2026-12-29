@@ -5,6 +5,11 @@ define('ABSPATH', __DIR__);
 if (($argv[2] ?? '') !== 'unconfigured') {
     define('A11YENGINE_LOCAL_ORIGIN', ($argv[1] ?? 'http').'://a11yengine.local:8000');
 }
+if (($argv[2] ?? '') === 'local-ca') {
+    define('A11YENGINE_LOCAL_CA_FILE', __FILE__);
+} elseif (($argv[2] ?? '') === 'missing-local-ca') {
+    define('A11YENGINE_LOCAL_CA_FILE', __DIR__.'/missing-local-ca.crt');
+}
 $GLOBALS['options'] = [];
 $GLOBALS['transients'] = [];
 $GLOBALS['responses'] = [];
@@ -367,6 +372,7 @@ $result = A11yEngine_WordPress::read('issues');
 expect(! is_wp_error($result) && count($result['data']['data']) === 5, 'Valid issues should be read.');
 expect($GLOBALS['requests'][0][0] === 'https://api.example/api/wordpress/properties/example/issues', 'Only documented issue endpoint should be used.');
 expect($GLOBALS['requests'][0][1]['headers']['Authorization'] === 'Bearer secret' && $GLOBALS['requests'][0][1]['redirection'] === 0, 'Credentials must go only in the authorization header, without redirects.');
+expect(! isset($GLOBALS['requests'][0][1]['sslcertificates']), 'Public API requests must retain WordPress certificate trust even when a local CA file is configured.');
 A11yEngine_WordPress::read('issues');
 expect(count($GLOBALS['requests']) === 1, 'Cached reads must not refetch per page.');
 
@@ -607,6 +613,13 @@ $GLOBALS['options'][A11yEngine_WordPress::OPTION] = [
     'property_id' => '7',
     'property_slug' => 'example',
 ];
+if (($argv[2] ?? '') === 'missing-local-ca') {
+    $before = count($GLOBALS['requests']);
+    $invalidCertificate = A11yEngine_WordPress::read('issues', true);
+    expect(is_wp_error($invalidCertificate) && strpos($invalidCertificate->get_error_message(), 'local CA certificate') !== false && count($GLOBALS['requests']) === $before, 'An unreadable local certificate must fail explicitly before sending any request.');
+    echo "All focused contract tests passed.\n";
+    return;
+}
 $GLOBALS['during_request'] = function ($url) {
     expect(! wp_http_validate_url(A11YENGINE_LOCAL_ORIGIN.'/other'), 'Local HTTP exceptions must apply only to the exact API request.');
     expect(! wp_http_validate_url('http://other.local:8000/api/wordpress/properties'), 'Local HTTP exceptions must not apply to other hosts.');
@@ -618,6 +631,11 @@ expect(! is_wp_error($localResult) && ! $localResult['error'], 'Approved local o
 $last = end($GLOBALS['requests']);
 expect($last[0] === $localOrigin.'/api/wordpress/properties/example/issues', 'Local request must use the configured origin.');
 expect($last[1]['headers']['Authorization'] === 'Bearer local-test-key' && $last[1]['redirection'] === 0 && ! isset($last[1]['sslverify']), 'Local requests must keep redirects disabled and HTTPS verification enabled.');
+if (defined('A11YENGINE_LOCAL_CA_FILE') && ($argv[1] ?? 'http') === 'https') {
+    expect($last[1]['sslcertificates'] === A11YENGINE_LOCAL_CA_FILE, 'Only approved local HTTPS requests must use the configured certificate trust file.');
+} else {
+    expect(! isset($last[1]['sslcertificates']), 'Default HTTPS and local HTTP requests must not override WordPress certificate trust.');
+}
 expect(empty($GLOBALS['filters']['http_request_host_is_external']) && empty($GLOBALS['filters']['http_allowed_safe_ports']), 'Local requests must remove their scoped HTTP filters.');
 expect(! wp_http_validate_url($localOrigin.'/other'), 'Local HTTP exceptions must not leak to other requests.');
 $GLOBALS['during_request'] = function () {

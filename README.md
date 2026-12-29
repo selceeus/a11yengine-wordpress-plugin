@@ -25,6 +25,14 @@ Replace the example with the exact local origin, including its scheme and any po
 
 The exception applies only to the configured origin while WordPress is in the `local` environment. Do not copy these settings to production.
 
+For HTTPS using a locally issued or self-signed certificate, WordPress may not trust the certificate even when your browser does. Set an explicit certificate file in `wp-config.php` before WordPress loads. For Laragon:
+
+```php
+define( 'A11YENGINE_LOCAL_CA_FILE', 'C:\\laragon\\etc\\ssl\\laragon.crt' );
+```
+
+Use your local certificate authority's PEM certificate, or the server certificate if it is self-signed, never its private key. This trust file applies only to HTTPS requests to the explicitly configured local origin in the `local` environment. Certificate and hostname verification remain enabled, and production and other WordPress HTTP requests retain their normal trust settings. An unreadable file is reported as a configuration error.
+
 ## GitHub updates
 
 The plugin includes Plugin Update Checker 6.0 and checks the public GitHub repository for version tags. WordPress administrators can install available updates through the usual Plugins or Updates screens. GitHub must be reachable from the WordPress server. The library checks periodically; use **Check for updates** on the Plugins screen to request an immediate check.

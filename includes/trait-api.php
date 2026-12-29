@@ -140,6 +140,13 @@ trait A11yEngine_Api {
 		}
 		$url = $c['origin'] . self::endpoint( $resource, $c );
 		if ( self::local_development_origin( $c['origin'] ) ) {
+			$parts = wp_parse_url( $c['origin'] );
+			if ( strtolower( $parts['scheme'] ) === 'https' && defined( 'A11YENGINE_LOCAL_CA_FILE' ) ) {
+				if ( ! is_string( A11YENGINE_LOCAL_CA_FILE ) || ! is_file( A11YENGINE_LOCAL_CA_FILE ) || ! is_readable( A11YENGINE_LOCAL_CA_FILE ) ) {
+					return new WP_Error( 'local_certificate', 'The configured local CA certificate file is not readable. Check A11YENGINE_LOCAL_CA_FILE in wp-config.php.' );
+				}
+				$args['sslcertificates'] = A11YENGINE_LOCAL_CA_FILE;
+			}
 			$response = self::with_local_http_access( $url, function () use ( $url, $args ) {
 				return wp_safe_remote_request( $url, $args );
 			} );
