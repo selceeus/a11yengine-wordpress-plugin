@@ -7,7 +7,7 @@ Standalone WordPress admin integration using the dedicated WordPress REST routes
 1. Copy the `a11yengine-wordpress` directory to `wp-content/plugins/`, or zip that directory and upload it through **Plugins > Add New > Upload Plugin**.
 2. Activate **A11yEngine for WordPress**. WordPress 6.0+ and PHP 7.4+ are required.
 3. In a11yengine, create an API key with the `wordpress` scope and save its one-time value.
-4. As a WordPress administrator, open **Accessibility**. Enter the public HTTPS origin of the a11yengine deployment (not the WordPress site URL) and the key. Outbound connections must be allowed by the host; WordPress's safe HTTP API validates the destination and TLS. Redirects are disabled.
+4. As a WordPress administrator, open **a11yengine** in the main navigation, identified by the bundled A11yEngine favicon. Enter the public HTTPS origin of the a11yengine deployment (not the WordPress site URL) and the key. Outbound connections must be allowed by the host; WordPress's safe HTTP API validates the destination and TLS. Redirects are disabled.
 5. Explicitly select and confirm the property whose base URL corresponds to the site's public URL. Review the selected property if site URLs or a11yengine properties change.
 
 Only users with `manage_options` can configure the connection, view the integration, or queue scans. Page details additionally require permission to edit that page. The API key is stored in a non-autoloaded WordPress database option, not in browser JavaScript or page markup; administrators with database access or backups can read it. Restrict database and backup access. Keys are agency-wide: selecting a property is not an authorization boundary. Rotate or revoke the key in a11yengine when appropriate. Enter a key explicitly when changing the deployment origin.
@@ -21,7 +21,7 @@ define( 'WP_ENVIRONMENT_TYPE', 'local' );
 define( 'A11YENGINE_LOCAL_ORIGIN', 'http://a11yengine.local' );
 ```
 
-Replace the example with the exact local origin, including its scheme and any port. If `WP_ENVIRONMENT_TYPE` is already defined, set its existing value to `local` rather than defining it twice. Enter the same origin in **Accessibility** and use a test API key. Both HTTP and HTTPS are supported, but HTTP sends the API key without encryption: use it only on an isolated local test system and never with production credentials. HTTPS certificate verification remains enabled, so the certificate must be trusted by PHP on the WordPress host. The hostname must resolve from WordPress, and local API requests do not follow redirects.
+Replace the example with the exact local origin, including its scheme and any port. If `WP_ENVIRONMENT_TYPE` is already defined, set its existing value to `local` rather than defining it twice. Enter the same origin in **a11yengine** and use a test API key. Both HTTP and HTTPS are supported, but HTTP sends the API key without encryption: use it only on an isolated local test system and never with production credentials. HTTPS certificate verification remains enabled, so the certificate must be trusted by PHP on the WordPress host. The hostname must resolve from WordPress, and local API requests do not follow redirects.
 
 The exception applies only to the configured origin while WordPress is in the `local` environment. Do not copy these settings to production.
 
