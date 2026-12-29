@@ -11,9 +11,15 @@ trait A11yEngine_Admin_Overview {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			wp_die( esc_html__( 'You are not allowed to access this page.', 'a11yengine-wordpress' ) );
 		}
-		$c = self::connection();
 		$notice = get_transient( 'a11ye_notice_' . get_current_user_id() );
 		delete_transient( 'a11ye_notice_' . get_current_user_id() );
+		echo '<div class="wrap">';
+		self::render_ui( 'overview', self::overview_data( is_array( $notice ) ? $notice : null ), 'a11ye-overview' );
+		echo '</div>';
+	}
+
+	private static function overview_data( $notice = null ) {
+		$c = self::connection();
 		$properties = null;
 		$risk = null;
 		$issues = null;
@@ -31,9 +37,10 @@ trait A11yEngine_Admin_Overview {
 				}
 			}
 		}
-		echo '<div class="wrap">';
-		self::render_ui( 'overview', array(
+		return array(
+			'view' => 'overview',
 			'postUrl' => admin_url( 'admin-post.php' ),
+			'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 			'forms' => array(
 				'connection' => wp_create_nonce( 'a11yengine_connection' ),
 				'property' => wp_create_nonce( 'a11yengine_property' ),
@@ -47,11 +54,10 @@ trait A11yEngine_Admin_Overview {
 				'propertySlug' => isset( $c['property_slug'] ) ? $c['property_slug'] : '',
 			),
 			'siteUrl' => home_url( '/' ),
-			'notice' => is_array( $notice ) ? $notice : null,
+			'notice' => $notice,
 			'properties' => $properties,
 			'risk' => $risk,
 			'issues' => $issues,
-		), 'a11ye-overview' );
-		echo '</div>';
+		);
 	}
 }

@@ -5,12 +5,27 @@ defined( 'ABSPATH' ) || exit;
 trait A11yEngine_Admin_Actions {
 	private static function authorize( $nonce ) {
 		if ( ! current_user_can( 'manage_options' ) ) {
+			if ( wp_doing_ajax() ) {
+				wp_send_json_error( array( 'message' => 'You are not allowed to perform this action.' ), 403 );
+			}
 			wp_die( esc_html__( 'You are not allowed to perform this action.', 'a11yengine-wordpress' ), '', array( 'response' => 403 ) );
+		}
+		if ( wp_doing_ajax() ) {
+			if ( ! check_ajax_referer( $nonce, '_wpnonce', false ) ) {
+				wp_send_json_error( array( 'message' => 'Your session has expired. Reload the page before trying again.' ), 403 );
+			}
+			return;
 		}
 		check_admin_referer( $nonce );
 	}
 
 	private static function notice_and_redirect( $message, $error = false ) {
+		if ( wp_doing_ajax() ) {
+			wp_send_json( array(
+				'success' => ! $error,
+				'data' => self::overview_data( array( 'message' => $message, 'error' => $error ) ),
+			), $error ? 400 : 200 );
+		}
 		set_transient( 'a11ye_notice_' . get_current_user_id(), array( 'message' => $message, 'error' => $error ), 60 );
 		wp_safe_redirect( admin_url( 'admin.php?page=a11yengine' ) );
 		exit;

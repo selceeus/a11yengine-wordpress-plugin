@@ -6,7 +6,7 @@ const { load } = require('./ui-fixture.cjs');
 const result = data => ({ data, error: null, staleError: null, fetchedAt: 1700000000 });
 const issue = { id: 101, page_url: 'https://example.test/about/', rule_key: 'image-alt', severity: 'high', wcag_criteria: '1.1.1', status: 'open', description: '<img src=x onerror="window.injected=true">', first_detected_at: null, previewUrl: '/about/?a11ye_issue=101&a11ye_nonce=preview-nonce' };
 const overview = {
-    view: 'overview', postUrl: 'https://example.test/wp-admin/admin-post.php',
+    view: 'overview', postUrl: 'https://example.test/wp-admin/admin-post.php', ajaxUrl: 'https://example.test/wp-admin/admin-ajax.php',
     forms: { connection: 'connection-nonce', property: 'property-nonce', refresh: 'refresh-nonce', scan: 'scan-nonce' },
     connection: { origin: 'https://a11yengine.local', hasKey: true, propertyId: '7', propertySlug: 'example' },
     siteUrl: 'https://example.test/', notice: { message: 'Connection saved.', error: false },
@@ -51,16 +51,123 @@ test('shadcn views retain secure form contracts, escape remote text, and isolate
         await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
         const audit = await page.evaluate(() => window.axe.run(['#a11ye-overview', '#a11ye-page-42', '#a11ye-column-42']));
         assert.deepEqual(audit.violations.map(item => item.id), []);
-        await page.route(overview.postUrl, route => route.fulfill({ contentType: 'text/html', body: '<p>Saved</p>' }));
+        await page.route(overview.ajaxUrl, route => route.fulfill({ json: { success: true, data: overview }, headers: { 'Access-Control-Allow-Origin': '*' } }));
         const [submitted] = await Promise.all([
-            page.waitForRequest(overview.postUrl),
+            page.waitForRequest(overview.ajaxUrl),
             page.getByRole('button', { name: 'Save connection' }).click(),
         ]);
         assert.equal(submitted.method(), 'POST');
-        const submittedValues = new URLSearchParams(submitted.postData());
-        assert.equal(submittedValues.get('action'), 'a11yengine_connection');
-        assert.equal(submittedValues.get('_wpnonce'), 'connection-nonce');
-        assert.equal(submittedValues.get('api_key'), '');
+        assert.match(submitted.postData(), /name="action"\r\n\r\na11yengine_connection/);
+        assert.match(submitted.postData(), /name="_wpnonce"\r\n\r\nconnection-nonce/);
+        assert.match(submitted.postData(), /name="api_key"\r\n\r\n\r\n/);
+        await page.getByRole('status').filter({ hasText: 'Connection saved.' }).waitFor();
+    } finally {
+        await browser.close();
+    }
+});
+
+test('overview actions update React state without navigation, block duplicate requests, and retain the mounted view', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        await load(page, [['a11ye-overview', overview]]);
+        await page.getByRole('button', { name: 'Refresh data' }).waitFor();
+        await page.evaluate(() => { window.mountSentinel = document.querySelector('#a11ye-overview').shadowRoot.querySelector('form'); });
+        const originalUrl = page.url();
+        let navigations = 0;
+        page.on('framenavigated', () => { navigations++; });
+        const submitted = [];
+        let release;
+        const held = new Promise(resolve => { release = resolve; });
+        const next = {
+            ...overview,
+            forms: { connection: 'next-connection', property: 'next-property', refresh: 'next-refresh', scan: 'next-scan' },
+            notice: { message: 'Data refreshed.', error: false },
+            risk: result({ ...overview.risk.data, risk_score: 42 }),
+        };
+        await page.route(overview.ajaxUrl, async route => {
+            submitted.push(route.request().postData());
+            if (submitted.length === 1) await held;
+            const action = submitted.at(-1);
+            const data = action.includes('a11yengine_scan')
+                ? { ...next, notice: { message: 'Scan 123 queued (pending).', error: false } }
+                : action.includes('a11yengine_property')
+                    ? { ...next, connection: { ...next.connection, propertySlug: 'selected-example' }, notice: { message: 'Property selected.', error: false } }
+                    : action.includes('a11yengine_connection')
+                        ? { ...next, notice: { message: 'Connection saved.', error: false } }
+                        : next;
+            await route.fulfill({ json: { success: true, data }, headers: { 'Access-Control-Allow-Origin': '*' } });
+        });
+        await page.getByRole('button', { name: 'Refresh data' }).focus();
+        await page.getByRole('button', { name: 'Refresh data' }).press('Enter');
+        await page.getByRole('status').filter({ hasText: 'Refreshing data...' }).waitFor();
+        assert.equal(await page.getByRole('button', { name: 'Queue property scan' }).isDisabled(), true);
+        await page.locator('form').first().evaluate(form => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+        assert.equal(submitted.length, 1);
+        release();
+        await page.getByText('Risk score: 42', { exact: true }).waitFor();
+        await page.getByRole('status').filter({ hasText: 'Data refreshed.' }).waitFor();
+        assert.equal(await page.evaluate(() => document.querySelector('#a11ye-overview').shadowRoot.activeElement?.textContent), 'Data refreshed.');
+        assert.equal(await page.evaluate(() => window.mountSentinel === document.querySelector('#a11ye-overview').shadowRoot.querySelector('form')), true);
+        await page.getByRole('button', { name: 'Confirm property' }).click();
+        await page.getByText('selected-example', { exact: true }).waitFor();
+        assert.match(submitted[1], /name="_wpnonce"\r\n\r\nnext-property/);
+        await page.getByLabel('API key', { exact: true }).fill('new-test-key');
+        await page.getByRole('button', { name: 'Save connection' }).click();
+        await page.getByRole('status').filter({ hasText: 'Connection saved.' }).waitFor();
+        assert.equal(await page.getByLabel('API key', { exact: true }).inputValue(), '');
+        await page.getByRole('checkbox').check();
+        await page.getByRole('button', { name: 'Queue property scan' }).click();
+        await page.getByRole('status').filter({ hasText: 'Scan 123 queued (pending).' }).waitFor();
+        assert.match(submitted[3], /name="confirm_scan"\r\n\r\n1/);
+        assert.equal(await page.getByRole('checkbox').isChecked(), false);
+        assert.equal(submitted.length, 4);
+        assert.equal(page.url(), originalUrl);
+        assert.equal(navigations, 0);
+        await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
+        const audit = await page.evaluate(() => window.axe.run(['#a11ye-overview']));
+        assert.deepEqual(audit.violations.map(item => item.id), []);
+    } finally {
+        await browser.close();
+    }
+});
+
+test('asynchronous errors are visible and focused without losing form entries or retrying scans', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        await load(page, [['a11ye-overview', overview]]);
+        await page.getByLabel('API key', { exact: true }).fill('keep-unsubmitted-key');
+        let requests = 0;
+        await page.route(overview.ajaxUrl, async route => {
+            requests++;
+            if (requests === 1) {
+                await route.fulfill({ status: 403, json: { success: false, data: { message: 'Your session has expired. Reload the page before trying again.' } }, headers: { 'Access-Control-Allow-Origin': '*' } });
+            } else if (requests === 2) {
+                await route.fulfill({ status: 400, json: { success: false, data: { ...overview, notice: { message: 'Select a property from the available list.', error: true } } }, headers: { 'Access-Control-Allow-Origin': '*' } });
+            } else if (requests === 3) {
+                await route.fulfill({ contentType: 'text/html', body: '<p>Login required</p>', headers: { 'Access-Control-Allow-Origin': '*' } });
+            } else {
+                await route.abort('failed');
+            }
+        });
+        await page.getByRole('button', { name: 'Save connection' }).click();
+        await page.getByRole('alert').filter({ hasText: 'Your session has expired.' }).waitFor();
+        assert.match(await page.evaluate(() => document.querySelector('#a11ye-overview').shadowRoot.activeElement?.textContent), /Your session has expired/);
+        assert.equal(await page.getByLabel('API key', { exact: true }).inputValue(), 'keep-unsubmitted-key');
+        await page.getByRole('button', { name: 'Confirm property' }).click();
+        await page.getByRole('alert').filter({ hasText: 'Select a property from the available list.' }).waitFor();
+        await page.getByRole('button', { name: 'Refresh data' }).click();
+        await page.getByRole('alert').filter({ hasText: 'Your changes may have been saved.' }).waitFor();
+        await page.getByRole('checkbox').check();
+        await page.getByRole('button', { name: 'Queue property scan' }).click();
+        await page.getByRole('alert').filter({ hasText: 'The scan may nevertheless have been queued' }).waitFor();
+        assert.equal(await page.getByRole('checkbox').isChecked(), true);
+        assert.equal(await page.getByRole('button', { name: 'Queue property scan' }).isEnabled(), true);
+        assert.equal(requests, 4);
+        await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
+        const audit = await page.evaluate(() => window.axe.run(['#a11ye-overview']));
+        assert.deepEqual(audit.violations.map(item => item.id), []);
     } finally {
         await browser.close();
     }

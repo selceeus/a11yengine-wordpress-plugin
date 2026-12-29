@@ -17,6 +17,7 @@ $GLOBALS['requests'] = [];
 $GLOBALS['allowed'] = true;
 $GLOBALS['edit_allowed'] = true;
 $GLOBALS['nonce_ok'] = true;
+$GLOBALS['doing_ajax'] = false;
 $GLOBALS['hooks'] = [];
 $GLOBALS['enqueued_styles'] = [];
 $GLOBALS['enqueued_scripts'] = [];
@@ -40,6 +41,34 @@ class WP_Error
 }
 class Redirected extends Exception {}
 class Denied extends Exception {}
+class JsonResponse extends Exception
+{
+    public $data;
+    public $status;
+
+    public function __construct($data, $status)
+    {
+        $this->data = $data;
+        $this->status = $status;
+    }
+}
+function wp_doing_ajax()
+{
+    return $GLOBALS['doing_ajax'];
+}
+function check_ajax_referer($action, $field, $die)
+{
+    expect($field === '_wpnonce' && $die === false, 'AJAX authorization must validate the form nonce without an HTML failure.');
+    return $GLOBALS['nonce_ok'] && ($_POST[$field] ?? '') === wp_create_nonce($action);
+}
+function wp_send_json($data, $status = 200)
+{
+    throw new JsonResponse($data, $status);
+}
+function wp_send_json_error($data, $status)
+{
+    wp_send_json(['success' => false, 'data' => $data], $status);
+}
 function is_wp_error($value)
 {
     return $value instanceof WP_Error;
@@ -314,6 +343,18 @@ function notice()
 {
     return $GLOBALS['transients']['a11ye_notice_1'];
 }
+function ajax_response($callback)
+{
+    $GLOBALS['doing_ajax'] = true;
+    try {
+        $callback();
+    } catch (JsonResponse $response) {
+        return $response;
+    } finally {
+        $GLOBALS['doing_ajax'] = false;
+    }
+    throw new Exception('Expected JSON response');
+}
 function issue($url, $description = 'Example')
 {
     return ['id' => 101, 'rule_key' => 'image-alt', 'page_url' => $url, 'severity' => 'high', 'wcag_criteria' => '1.1.1 A', 'description' => $description, 'status' => 'open', 'first_detected_at' => null];
@@ -329,7 +370,7 @@ function view_data($html, $id)
     return json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR);
 }
 
-foreach (['admin_menu', 'admin_post_a11yengine_connection', 'admin_post_a11yengine_property', 'admin_post_a11yengine_refresh', 'admin_post_a11yengine_scan', 'manage_pages_columns', 'manage_pages_custom_column', 'add_meta_boxes_page', 'template_redirect'] as $hook) {
+foreach (['admin_menu', 'admin_post_a11yengine_connection', 'admin_post_a11yengine_property', 'admin_post_a11yengine_refresh', 'admin_post_a11yengine_scan', 'wp_ajax_a11yengine_connection', 'wp_ajax_a11yengine_property', 'wp_ajax_a11yengine_refresh', 'wp_ajax_a11yengine_scan', 'manage_pages_columns', 'manage_pages_custom_column', 'add_meta_boxes_page', 'template_redirect'] as $hook) {
     expect((bool) array_filter($GLOBALS['hooks'], function ($registered) use ($hook) {
         return $registered[0] === $hook && is_callable($registered[1]);
     }), 'Plugin hook must be registered with a callable callback: '.$hook);
@@ -574,6 +615,59 @@ expect(! notice()['error'] && $GLOBALS['options'][A11yEngine_WordPress::OPTION][
 $GLOBALS['responses'][] = response(404, []);
 $missing = A11yEngine_WordPress::read('issues');
 expect(is_wp_error($missing) && strpos($missing->get_error_message(), 'Property not found') !== false, 'A missing property without cache must not become an empty list.');
+
+foreach (['save_connection' => 'connection', 'save_property' => 'property', 'refresh' => 'refresh', 'scan' => 'scan'] as $method => $action) {
+    $_POST = ['_wpnonce' => wp_create_nonce('a11yengine_'.$action)];
+    $before = count($GLOBALS['requests']);
+    $original = $GLOBALS['options'];
+    $GLOBALS['allowed'] = false;
+    $denied = ajax_response(['A11yEngine_WordPress', $method]);
+    $GLOBALS['allowed'] = true;
+    expect($denied->status === 403 && ! $denied->data['success'], 'AJAX actions require administrator permission.');
+    $_POST['_wpnonce'] = wp_create_nonce('a11yengine_other');
+    $expired = ajax_response(['A11yEngine_WordPress', $method]);
+    expect($expired->status === 403 && strpos($expired->data['data']['message'], 'session has expired') !== false, 'AJAX actions require their own valid nonce.');
+    expect($GLOBALS['options'] === $original && count($GLOBALS['requests']) === $before, 'Rejected AJAX actions must not change configuration or call the API.');
+}
+
+$GLOBALS['options'][A11yEngine_WordPress::OPTION] = [];
+foreach (array_keys($GLOBALS['options']) as $key) {
+    if (strpos($key, 'a11ye_scan_') === 0) {
+        unset($GLOBALS['options'][$key]);
+    }
+}
+$_POST = ['origin' => 'https://api.example', 'api_key' => 'ajax-test-key', '_wpnonce' => wp_create_nonce('a11yengine_connection')];
+$GLOBALS['responses'][] = response(200, ['data' => [['id' => 7, 'slug' => 'example', 'name' => 'Example', 'base_url' => 'https://wordpress.example/']], 'generated_at' => 'now']);
+$saved = ajax_response(['A11yEngine_WordPress', 'save_connection']);
+expect($saved->status === 200 && $saved->data['success'] && $saved->data['data']['connection']['hasKey'], 'AJAX must save a connection and return updated React data without redirecting.');
+expect(strpos(json_encode($saved->data), 'ajax-test-key') === false && ! isset($saved->data['data']['connection']['key']), 'AJAX must never return the stored API key.');
+expect($saved->data['data']['ajaxUrl'] === admin_url('admin-ajax.php') && $saved->data['data']['forms']['scan'] === wp_create_nonce('a11yengine_scan'), 'AJAX must return the WordPress endpoint and current action nonces.');
+
+$_POST = ['property_id' => '7', '_wpnonce' => wp_create_nonce('a11yengine_property')];
+$GLOBALS['responses'][] = response(200, ['data' => [['id' => 7, 'slug' => 'example', 'name' => 'Example', 'base_url' => 'https://wordpress.example/']], 'generated_at' => 'now']);
+$GLOBALS['responses'][] = response(200, ['property' => ['id' => 7, 'slug' => 'example'], 'risk_score' => 25, 'snapshot_date' => 'now', 'issue_counts' => ['critical' => 0, 'high' => 1, 'medium' => 0, 'low' => 0, 'total' => 1], 'generated_at' => 'now']);
+$GLOBALS['responses'][] = response(200, payload([issue('https://outside.example/unmatched')]));
+$selected = ajax_response(['A11yEngine_WordPress', 'save_property']);
+expect($selected->data['success'] && $selected->data['data']['connection']['propertyId'] === '7' && $selected->data['data']['risk']['data']['risk_score'] === 25, 'AJAX property selection must return newly loaded property details.');
+
+$_POST = ['_wpnonce' => wp_create_nonce('a11yengine_refresh')];
+$GLOBALS['responses'][] = response(200, ['data' => [['id' => 7, 'slug' => 'example', 'name' => 'Example', 'base_url' => 'https://wordpress.example/']], 'generated_at' => 'now']);
+$GLOBALS['responses'][] = response(200, payload([]));
+$GLOBALS['responses'][] = response(200, ['property' => ['id' => 7, 'slug' => 'example'], 'risk_score' => 10, 'snapshot_date' => 'now', 'issue_counts' => ['critical' => 0, 'high' => 0, 'medium' => 0, 'low' => 0, 'total' => 0], 'generated_at' => 'now']);
+$refreshed = ajax_response(['A11yEngine_WordPress', 'refresh']);
+expect($refreshed->data['success'] && $refreshed->data['data']['risk']['data']['risk_score'] === 10 && $refreshed->data['data']['issues']['data']['data'] === [], 'AJAX refresh must return the fresh risk and issue data.');
+
+$_POST = ['_wpnonce' => wp_create_nonce('a11yengine_scan')];
+$before = count($GLOBALS['requests']);
+$unconfirmed = ajax_response(['A11yEngine_WordPress', 'scan']);
+expect($unconfirmed->status === 400 && ! $unconfirmed->data['success'] && count($GLOBALS['requests']) === $before, 'AJAX scans still require explicit confirmation.');
+$_POST['confirm_scan'] = '1';
+$GLOBALS['responses'][] = response(201, ['scan_id' => 102, 'property' => ['id' => 7, 'slug' => 'example'], 'status' => 'pending']);
+$queued = ajax_response(['A11yEngine_WordPress', 'scan']);
+expect($queued->data['success'] && strpos($queued->data['data']['notice']['message'], '102 queued (pending)') !== false, 'AJAX scans must return queued feedback, not completion.');
+$before = count($GLOBALS['requests']);
+$duplicate = ajax_response(['A11yEngine_WordPress', 'scan']);
+expect($duplicate->status === 400 && ! $duplicate->data['success'] && count($GLOBALS['requests']) === $before, 'AJAX duplicate scans must not submit another API request.');
 
 $localOrigin = ($argv[1] ?? 'http').'://a11yengine.local:8000';
 expect(is_wp_error(A11yEngine_WordPress::origin($localOrigin)), 'Local origins must be rejected outside the local environment.');

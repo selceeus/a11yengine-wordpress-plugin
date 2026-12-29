@@ -19,6 +19,7 @@ export type IssueData = { data: Issue[]; generated_at: string; priorityCount?: n
 export type OverviewData = {
     view: 'overview';
     postUrl: string;
+    ajaxUrl: string;
     forms: Record<'connection' | 'property' | 'refresh' | 'scan', string>;
     connection: { origin: string; hasKey: boolean; propertyId: string; propertySlug: string };
     siteUrl: string;
