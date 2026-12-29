@@ -47,4 +47,23 @@ Read responses are cached for five minutes. If a refresh fails, available cached
 
 ## Tests
 
-From the plugin directory, run `php tests/run.php` and `php tests/update-checker.php`. The focused PHP tests use WordPress API stubs rather than a live WordPress installation or a11yengine server. The browser test requires Playwright and its Chromium browser; with Playwright available to Node, run `node --test tests/preview.test.cjs`. Verify the complete integration and caching behavior on a staging site.
+From the plugin directory, run `php tests/run.php` and `php tests/update-checker.php`. The focused PHP tests use WordPress API stubs rather than a live WordPress installation or a11yengine server.
+
+## UI development
+
+The overview, page-editor panel, page-list column and finding preview use bundled React and shadcn components. Each view renders in an open shadow root so Tailwind and the plugin's design tokens do not restyle WordPress admin or the site's theme. The neutral palette and square corners match the Laravel application. The preview is non-modal and can be collapsed; it automatically collapses when focus returns to the underlying page.
+
+PHP still enforces permissions, validates nonces and performs all A11yEngine API requests. Only view data and WordPress form nonces are sent to React; the stored API key is never included. Connection, property selection, refresh and scan actions remain ordinary WordPress POST forms. JavaScript is required to use the views.
+
+To develop the UI:
+
+```bash
+npm ci
+npm run build
+npx playwright install chromium
+npm test
+```
+
+`npm run build` type-checks the source and generates `js/ui.js`, including React and the shadow-scoped stylesheet. Include that built file in every installation and version tag, along with the updater's `vendor` directory. WordPress installations do not need Node.js or a running Vite server. Do not include `node_modules` in the plugin ZIP.
+
+Browser tests cover all views, keyboard highlighting, form contracts, CSS isolation, narrow layouts and automated accessibility checks. Verify the complete integration and caching behavior on a staging site.

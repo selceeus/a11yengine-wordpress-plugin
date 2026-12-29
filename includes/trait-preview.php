@@ -38,7 +38,7 @@ trait A11yEngine_Preview {
 		}
 		add_action( 'wp_footer', array( __CLASS__, 'render_preview' ), 5 );
 		wp_enqueue_style( 'a11yengine-preview', plugin_dir_url( A11YENGINE_WORDPRESS_FILE ) . 'css/preview.css', array(), '1.0.0' );
-		wp_enqueue_script( 'a11yengine-preview', plugin_dir_url( A11YENGINE_WORDPRESS_FILE ) . 'js/preview.js', array(), '1.0.0', true );
+		self::enqueue_ui();
 	}
 
 	public static function render_preview() {
@@ -49,41 +49,10 @@ trait A11yEngine_Preview {
 		} else {
 			$editor_url .= '#a11yengine-page';
 		}
-		echo '<aside id="a11ye-preview" aria-labelledby="a11ye-preview-heading" tabindex="-1"><h2 id="a11ye-preview-heading">Accessibility finding preview</h2>';
-		echo '<p><a href="' . esc_url( $editor_url ) . '">Close preview and return to page editor</a></p>';
-		if ( is_wp_error( self::$preview ) ) {
-			echo '<p>' . esc_html( self::$preview->get_error_message() ) . '</p></aside>';
-			return;
-		}
-		$preview = self::$preview;
-		if ( $preview['scan'] === null ) {
-			echo '<p>No completed scan findings are available for this issue.</p></aside>';
-			return;
-		}
-		echo '<p>' . esc_html( 'Findings from scan ' . $preview['scan']['id'] . ', completed ' . ( $preview['scan']['completed_at'] ?: 'at an unknown time' ) . '. A matching selector is only a possible location; verify it against the current page.' ) . '</p>';
-		if ( $preview['scan']['is_journey'] ) {
-			echo '<p>These findings were recorded during a journey. The required page state may differ, so highlighting is unavailable.</p>';
-		}
-		if ( $preview['truncated'] ) {
-			echo '<p>Only the first 100 locations from this scan are shown.</p>';
-		}
-		if ( ! $preview['data'] ) {
-			echo '<p>No finding locations are available for this scan.</p></aside>';
-			return;
-		}
-		echo '<p id="a11ye-preview-status" role="status"></p><ol>';
-		foreach ( $preview['data'] as $finding ) {
-			echo '<li><p>' . esc_html( $finding['message'] !== '' ? $finding['message'] : 'No additional finding details are available.' ) . '</p>';
-			if ( is_string( $finding['element_identifier'] ) && $finding['element_identifier'] !== '' ) {
-				echo '<p>Selector: <code>' . esc_html( $finding['element_identifier'] ) . '</code></p>';
-				if ( ! $preview['scan']['is_journey'] ) {
-					echo '<button type="button" class="a11ye-highlight" data-selector="' . esc_attr( $finding['element_identifier'] ) . '" data-finding="' . esc_attr( $finding['id'] ) . '">' . esc_html( 'Highlight possible location for finding ' . $finding['id'] ) . '</button>';
-				}
-			} else {
-				echo '<p>No element location is available for this finding.</p>';
-			}
-			echo '</li>';
-		}
-		echo '</ol></aside>';
+		self::render_ui( 'preview', array(
+			'editorUrl' => $editor_url,
+			'error' => is_wp_error( self::$preview ) ? self::$preview->get_error_message() : null,
+			'preview' => is_wp_error( self::$preview ) ? null : self::$preview,
+		), 'a11ye-preview' );
 	}
 }

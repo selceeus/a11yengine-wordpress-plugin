@@ -1,0 +1,52 @@
+import { Component, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import style from './style.css?inline';
+import type { Payload } from './types';
+import { Overview } from './views/overview';
+import { Page, Column } from './views/page';
+import { Preview } from './views/preview';
+
+class ViewBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+    state = { failed: false };
+    static getDerivedStateFromError() { return { failed: true }; }
+    componentDidCatch(error: Error) { console.error('A11yEngine view failed:', error); }
+    render() {
+        return this.state.failed ? <p role="alert">The accessibility view could not be displayed. Reload the page and try again.</p> : this.props.children;
+    }
+}
+
+function View({ data, host }: { data: Payload; host: HTMLElement }) {
+    switch (data.view) {
+        case 'overview': return <Overview data={data} />;
+        case 'page': return <Page data={data} />;
+        case 'column': return <Column data={data} />;
+        case 'preview': return <Preview data={data} host={host} />;
+    }
+}
+
+for (const host of document.querySelectorAll<HTMLElement>('[data-a11ye-view]')) {
+    try {
+        const encoded = document.getElementById(`${host.id}-data`);
+        if (!encoded) throw new Error('Missing accessibility view data.');
+        const data: Payload = JSON.parse(encoded.textContent || '');
+        if (!data || !['overview', 'page', 'column', 'preview'].includes(data.view) || data.view !== host.dataset.a11yeView) throw new Error('Invalid accessibility view type.');
+        const shadow = host.attachShadow({ mode: 'open', delegatesFocus: true });
+        const sheet = document.createElement('style');
+        sheet.textContent = style;
+        const container = document.createElement('div');
+        shadow.append(sheet, container);
+        createRoot(container).render(<ViewBoundary><View data={data} host={host} /></ViewBoundary>);
+    } catch (error) {
+        console.error('A11yEngine initialization failed:', error);
+        const message = document.createElement('p');
+        message.setAttribute('role', 'alert');
+        message.textContent = 'The accessibility view could not be loaded. Reload the page and try again.';
+        (host.shadowRoot || host).append(message);
+    }
+}
+
+if (window.location.hash === '#a11yengine-page') {
+    const box = document.getElementById('a11yengine-page');
+    box?.setAttribute('tabindex', '-1');
+    box?.focus();
+}

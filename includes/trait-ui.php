@@ -1,0 +1,54 @@
+<?php
+
+defined( 'ABSPATH' ) || exit;
+
+trait A11yEngine_Ui {
+	private static function render_ui( $view, $data, $id ) {
+		$payload = wp_json_encode(
+			array_merge( $data, array( 'view' => $view ) ),
+			JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+		);
+		if ( $payload === false ) {
+			wp_die( esc_html__( 'The accessibility view could not be loaded because its data could not be encoded.', 'a11yengine-wordpress' ) );
+		}
+		self::enqueue_ui();
+		echo '<div id="' . esc_attr( $id ) . '" data-a11ye-view="' . esc_attr( $view ) . '"><noscript><p>Enable JavaScript to use the Accessibility integration.</p></noscript></div>';
+		echo '<script type="application/json" id="' . esc_attr( $id . '-data' ) . '">' . $payload . '</script>';
+	}
+
+	private static function enqueue_ui() {
+		$path = dirname( A11YENGINE_WORDPRESS_FILE ) . '/js/ui.js';
+		if ( ! is_file( $path ) ) {
+			wp_die( esc_html__( 'The accessibility UI bundle is missing. Build the plugin assets before installing it.', 'a11yengine-wordpress' ) );
+		}
+		wp_enqueue_script( 'a11yengine-ui', plugin_dir_url( A11YENGINE_WORDPRESS_FILE ) . 'js/ui.js', array(), (string) filemtime( $path ), true );
+	}
+
+	private static function ui_result( $result ) {
+		if ( is_wp_error( $result ) ) {
+			return array( 'data' => null, 'error' => $result->get_error_message(), 'staleError' => null, 'fetchedAt' => null );
+		}
+		return array(
+			'data' => $result['data'],
+			'error' => null,
+			'staleError' => $result['error'] ? $result['error']->get_error_message() : null,
+			'fetchedAt' => $result['fetched_at'],
+		);
+	}
+
+	private static function ui_issues( $issues, $post_id = 0 ) {
+		return array_values( array_map( static function ( $issue ) use ( $post_id ) {
+			$issue['previewUrl'] = null;
+			if ( $post_id && ctype_digit( (string) $issue['id'] ) && (int) $issue['id'] > 0 ) {
+				$issue['previewUrl'] = add_query_arg(
+					array(
+						'a11ye_issue' => (string) $issue['id'],
+						'a11ye_nonce' => wp_create_nonce( 'a11yengine_preview_' . $post_id . '_' . $issue['id'] ),
+					),
+					get_permalink( $post_id )
+				);
+			}
+			return $issue;
+		}, $issues ) );
+	}
+}

@@ -214,6 +214,14 @@ function get_post_status($id)
 {
     return 'publish';
 }
+function get_post_type($id)
+{
+    return 'page';
+}
+function url_to_postid($url)
+{
+    return strtolower((string) parse_url($url, PHP_URL_PATH)) === '/about/' ? 42 : 0;
+}
 function get_permalink($id)
 {
     return $id === 42 ? 'https://wordpress.example/about/' : 'https://wordpress.example/contact/';
@@ -253,6 +261,14 @@ function wp_enqueue_style(...$args)
 function wp_enqueue_script(...$args)
 {
     $GLOBALS['enqueued_scripts'][] = $args;
+}
+function wp_json_encode($data, $flags = 0)
+{
+    return json_encode($data, $flags);
+}
+function home_url($path)
+{
+    return 'https://wordpress.example'.$path;
 }
 function add_meta_box(...$args) {}
 function wp_nonce_field($action) {}
@@ -296,6 +312,12 @@ function payload($issues)
 {
     return ['property' => ['id' => 7, 'slug' => 'example'], 'data' => $issues, 'generated_at' => '2026-11-14T16:00:00Z'];
 }
+function view_data($html, $id)
+{
+    preg_match('/<script type="application\/json" id="'.preg_quote($id, '/').'-data">(.*?)<\/script>/s', $html, $matches);
+    expect(isset($matches[1]), 'The React view must have an encoded payload.');
+    return json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR);
+}
 
 foreach (['admin_menu', 'admin_post_a11yengine_connection', 'admin_post_a11yengine_property', 'admin_post_a11yengine_refresh', 'admin_post_a11yengine_scan', 'manage_pages_columns', 'manage_pages_custom_column', 'add_meta_boxes_page', 'template_redirect'] as $hook) {
     expect((bool) array_filter($GLOBALS['hooks'], function ($registered) use ($hook) {
@@ -303,11 +325,12 @@ foreach (['admin_menu', 'admin_post_a11yengine_connection', 'admin_post_a11yengi
     }), 'Plugin hook must be registered with a callable callback: '.$hook);
 }
 A11yEngine_WordPress::add_page_box((object) ['ID' => 42]);
-expect(end($GLOBALS['enqueued_scripts'])[1] === 'https://wordpress.example/wp-content/plugins/a11yengine-wordpress/js/preview.js', 'Editor must enqueue the relocated preview script.');
+expect(end($GLOBALS['enqueued_scripts'])[1] === 'https://wordpress.example/wp-content/plugins/a11yengine-wordpress/js/ui.js', 'Editor must enqueue the bundled React UI.');
 ob_start();
 A11yEngine_WordPress::overview();
 $overview = ob_get_clean();
-expect(strpos($overview, '<label for="a11ye-origin">a11yengine origin</label>') !== false && strpos($overview, 'aria-describedby="a11ye-origin-help"') !== false && strpos($overview, 'Local .local origins require local development configuration.') !== false, 'Origin input must have a scheme-neutral label and accessible connection instructions.');
+$overviewData = view_data($overview, 'a11ye-overview');
+expect($overviewData['view'] === 'overview' && $overviewData['connection']['hasKey'] === false && $overviewData['forms']['connection'] === wp_create_nonce('a11yengine_connection'), 'Overview must send the React view and server-generated action nonce.');
 
 $GLOBALS['options'][A11yEngine_WordPress::OPTION] = ['origin' => 'https://api.example', 'key' => 'secret', 'property_id' => '7', 'property_slug' => 'example'];
 $issues = [
@@ -332,11 +355,28 @@ expect($GLOBALS['requests'][0][1]['headers']['Authorization'] === 'Bearer secret
 A11yEngine_WordPress::read('issues');
 expect(count($GLOBALS['requests']) === 1, 'Cached reads must not refetch per page.');
 
+$savedConnection = $GLOBALS['options'][A11yEngine_WordPress::OPTION];
+$GLOBALS['options'][A11yEngine_WordPress::OPTION]['key'] = 'overview-fixture-key';
+$GLOBALS['responses'][] = new WP_Error('timeout', 'Property request unavailable');
+$GLOBALS['responses'][] = new WP_Error('timeout', 'Risk request unavailable');
+$GLOBALS['responses'][] = response(200, payload($issues));
+ob_start();
+A11yEngine_WordPress::overview();
+$overview = ob_get_clean();
+$overviewData = view_data($overview, 'a11ye-overview');
+expect($overviewData['connection']['hasKey'] && strpos($overview, 'overview-fixture-key') === false, 'Configured overview must describe the stored key without revealing it.');
+expect($overviewData['issues']['data']['priorityCount'] === 5 && count($overviewData['issues']['data']['data']) === 3, 'Overview must preserve the fetched count while listing only unmatched URLs.');
+foreach (['connection', 'property', 'refresh', 'scan'] as $action) {
+    expect($overviewData['forms'][$action] === wp_create_nonce('a11yengine_'.$action), 'Every React overview action must retain its own WordPress nonce.');
+}
+$GLOBALS['options'][A11yEngine_WordPress::OPTION] = $savedConnection;
+
 ob_start();
 A11yEngine_WordPress::page_box((object) ['ID' => 42]);
 $html = ob_get_clean();
-expect(strpos($html, '<script>') === false && strpos($html, '&lt;script&gt;') !== false, 'Remote HTML must be escaped.');
-expect(strpos($html, '2 issues in the fetched priority list') !== false && strpos($html, 'coverage are unknown') !== false, 'Page details must describe priority-list counts and unknown coverage.');
+expect(strpos($html, '<script>alert') === false && strpos($html, '\\u003Cscript\\u003E') !== false, 'Remote HTML must be safely encoded.');
+$pageData = view_data($html, 'a11ye-page-42');
+expect(count($pageData['result']['data']['data']) === 2 && $pageData['published'] && strpos($html, 'secret') === false, 'Page details must send only matched priority issues without the API key.');
 expect(strpos($html, 'a11ye_issue=101') !== false && strpos($html, 'a11ye_nonce=') !== false, 'Page issues must offer a nonce-protected preview link.');
 ob_start();
 A11yEngine_WordPress::page_column('a11yengine', 43);
@@ -386,13 +426,14 @@ A11yEngine_WordPress::prepare_preview();
 $last = end($GLOBALS['requests']);
 expect($last[0] === 'https://api.example/api/wordpress/properties/example/issues/101/findings', 'Preview must use the scoped findings endpoint.');
 expect(end($GLOBALS['enqueued_styles'])[1] === 'https://wordpress.example/wp-content/plugins/a11yengine-wordpress/css/preview.css', 'Preview must enqueue the relocated stylesheet.');
-expect(end($GLOBALS['enqueued_scripts'])[1] === 'https://wordpress.example/wp-content/plugins/a11yengine-wordpress/js/preview.js', 'Preview must enqueue the relocated script.');
+expect(end($GLOBALS['enqueued_scripts'])[1] === 'https://wordpress.example/wp-content/plugins/a11yengine-wordpress/js/ui.js', 'Preview must enqueue the React bundle.');
 expect(! empty($GLOBALS['no_cache']) && defined('DONOTCACHEPAGE') && DONOTCACHEPAGE, 'Preview must request private, non-cached delivery.');
 ob_start();
 A11yEngine_WordPress::render_preview();
 $preview = ob_get_clean();
-expect(strpos($preview, '<script>') === false && strpos($preview, '&lt;script&gt;') !== false, 'Finding messages must be escaped.');
-expect(strpos($preview, 'data-selector="#example"') !== false && strpos($preview, 'possible location') !== false && strpos($preview, 'secret') === false, 'Preview must provide a selector without exposing the API key or asserting an exact match.');
+expect(strpos($preview, '<script>alert') === false && strpos($preview, '\\u003Cscript\\u003E') !== false, 'Finding messages must be safely encoded.');
+$previewData = view_data($preview, 'a11ye-preview');
+expect($previewData['preview']['data'][0]['element_identifier'] === '#example' && strpos($preview, 'secret') === false, 'Preview must provide a selector without exposing the API key.');
 $finding_payload['page_url'] = 'https://other.example/about/';
 $GLOBALS['responses'][] = response(200, $finding_payload);
 A11yEngine_WordPress::prepare_preview();
@@ -407,7 +448,7 @@ A11yEngine_WordPress::prepare_preview();
 ob_start();
 A11yEngine_WordPress::render_preview();
 $preview = ob_get_clean();
-expect(strpos($preview, 'highlighting is unavailable') !== false && strpos($preview, 'data-selector') === false, 'Journey findings must not be located in the ordinary page state.');
+expect(view_data($preview, 'a11ye-preview')['preview']['scan']['is_journey'] === true, 'Journey findings must be marked for the React view to disable highlighting.');
 $finding_payload['scan']['is_journey'] = false;
 $finding_payload['issue_id'] = 999;
 $GLOBALS['responses'][] = response(200, $finding_payload);

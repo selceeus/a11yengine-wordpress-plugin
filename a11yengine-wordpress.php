@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit;
 define( 'A11YENGINE_WORDPRESS_FILE', __FILE__ );
 
 require_once __DIR__ . '/includes/trait-api.php';
+require_once __DIR__ . '/includes/trait-ui.php';
 require_once __DIR__ . '/includes/trait-url-matching.php';
 require_once __DIR__ . '/includes/trait-admin-actions.php';
 require_once __DIR__ . '/includes/trait-admin-overview.php';
@@ -21,6 +22,7 @@ require_once __DIR__ . '/includes/trait-preview.php';
 
 final class A11yEngine_WordPress {
 	use A11yEngine_Api;
+	use A11yEngine_Ui;
 	use A11yEngine_Url_Matching;
 	use A11yEngine_Admin_Actions;
 	use A11yEngine_Admin_Overview;
