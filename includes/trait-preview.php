@@ -20,7 +20,7 @@ trait A11yEngine_Preview {
 		$post_id = get_queried_object_id();
 		$issue = is_string( $_GET['a11ye_issue'] ) ? wp_unslash( $_GET['a11ye_issue'] ) : '';
 		$nonce = isset( $_GET['a11ye_nonce'] ) && is_string( $_GET['a11ye_nonce'] ) ? wp_unslash( $_GET['a11ye_nonce'] ) : '';
-		if ( ! is_page() || get_post_status( $post_id ) !== 'publish' || ! current_user_can( 'manage_options' )
+		if ( ! is_singular( self::post_types() ) || get_post_status( $post_id ) !== 'publish'
 			|| ! current_user_can( 'edit_post', $post_id ) || ! preg_match( '/^[1-9][0-9]*$/D', $issue )
 			|| ! wp_verify_nonce( $nonce, 'a11yengine_preview_' . $post_id . '_' . $issue ) ) {
 			wp_die( esc_html__( 'You are not allowed to view this preview.', 'a11yengine-wordpress' ), '', array( 'response' => 403 ) );

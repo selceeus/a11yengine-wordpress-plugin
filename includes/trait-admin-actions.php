@@ -7,6 +7,9 @@ trait A11yEngine_Admin_Actions {
 
 	private static function authorize( $nonce ) {
 		self::$screen = in_array( $nonce, array( 'a11yengine_connection', 'a11yengine_property' ), true ) ? 'settings' : 'overview';
+		if ( $nonce === 'a11yengine_generate' || ( self::$screen === 'overview' && isset( $_POST['screen'] ) && $_POST['screen'] === 'scans' ) ) {
+			self::$screen = 'scans';
+		}
 		if ( ! current_user_can( 'manage_options' ) ) {
 			if ( wp_doing_ajax() ) {
 				wp_send_json_error( array( 'message' => 'You are not allowed to perform this action.' ), 403 );
@@ -25,9 +28,10 @@ trait A11yEngine_Admin_Actions {
 	private static function notice_and_redirect( $message, $error = false ) {
 		if ( wp_doing_ajax() ) {
 			$notice = array( 'message' => $message, 'error' => $error );
+			$builder = self::$screen . '_data';
 			wp_send_json( array(
 				'success' => ! $error,
-				'data' => self::$screen === 'settings' ? self::settings_data( $notice ) : self::overview_data( $notice ),
+				'data' => self::$builder( $notice ),
 			), $error ? 400 : 200 );
 		}
 		set_transient( 'a11ye_notice_' . get_current_user_id(), array( 'message' => $message, 'error' => $error ), 60 );
@@ -118,6 +122,10 @@ trait A11yEngine_Admin_Actions {
 		$result = self::request( 'scans', 'POST', $c );
 		if ( is_wp_error( $result ) ) {
 			self::notice_and_redirect( 'Scan request failed: ' . $result->get_error_message() . ' The scan may nevertheless have been queued; check a11yengine before trying again.', true );
+		}
+		self::invalidate_reads();
+		if ( ! empty( $result['duplicate'] ) ) {
+			self::notice_and_redirect( 'Scan ' . $result['scan_id'] . ' is already queued or running. No new scan was requested.' );
 		}
 		self::notice_and_redirect( 'Scan ' . $result['scan_id'] . ' queued (pending). Completion and page coverage are not yet known.' );
 	}

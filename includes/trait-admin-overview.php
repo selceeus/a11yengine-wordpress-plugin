@@ -19,6 +19,7 @@ trait A11yEngine_Admin_Overview {
 			'clusters' => 'clusters_screen',
 			'priorities' => 'priorities_screen',
 			'content' => 'content_screen',
+			'scans' => 'scans_screen',
 			'settings' => 'settings_screen',
 		);
 		foreach ( self::screens() as $screen => $item ) {
@@ -57,6 +58,8 @@ trait A11yEngine_Admin_Overview {
 				'property' => wp_create_nonce( 'a11yengine_property' ),
 				'refresh' => wp_create_nonce( 'a11yengine_refresh' ),
 				'scan' => wp_create_nonce( 'a11yengine_scan' ),
+				'generate' => wp_create_nonce( 'a11yengine_generate' ),
+				'status' => wp_create_nonce( 'a11yengine_status' ),
 			),
 			'connection' => array(
 				'origin' => isset( $c['origin'] ) ? $c['origin'] : '',
@@ -71,9 +74,18 @@ trait A11yEngine_Admin_Overview {
 	}
 
 	private static function overview_data( $notice = null ) {
-		return array_merge( self::form_data( 'overview', $notice ), array(
-			'risk' => self::property_selected() ? self::ui_result( self::read( 'risk-summary' ) ) : null,
-		) );
+		$data = array( 'risk' => null, 'scans' => null, 'priorities' => null, 'clusters' => null, 'content' => null );
+		if ( self::property_selected() ) {
+			$data['risk'] = self::ui_result( self::read( 'risk-summary' ) );
+			// Skip the remaining requests when the app cannot be reached at all.
+			if ( $data['risk']['data'] !== null ) {
+				$data['scans'] = self::ui_result( self::read( 'scans' ) );
+				$data['priorities'] = self::ui_result( self::linked_report( 'risk-priorities' ) );
+				$data['clusters'] = self::ui_result( self::linked_report( 'issue-clusters' ) );
+				$data['content'] = self::ui_result( self::linked_report( 'content-audit' ) );
+			}
+		}
+		return array_merge( self::form_data( 'overview', $notice ), $data );
 	}
 
 	private static function settings_data( $notice = null ) {

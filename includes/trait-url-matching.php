@@ -17,9 +17,14 @@ trait A11yEngine_Url_Matching {
 		return $scheme . '://' . strtolower( $p['host'] ) . ':' . $port . ( isset( $p['path'] ) && $p['path'] !== '' ? $p['path'] : '/' ) . ( isset( $p['query'] ) ? '?' . $p['query'] : '' );
 	}
 
+	/** Public content with an editing screen: posts, pages and public custom post types. */
+	private static function post_types() {
+		return array_values( array_diff( get_post_types( array( 'public' => true, 'show_ui' => true ) ), array( 'attachment' ) ) );
+	}
+
 	private static function page_for_issue( $issue ) {
 		$id = url_to_postid( $issue['page_url'] );
-		if ( ! $id || get_post_type( $id ) !== 'page' || get_post_status( $id ) !== 'publish' ) {
+		if ( ! $id || ! in_array( get_post_type( $id ), self::post_types(), true ) || get_post_status( $id ) !== 'publish' ) {
 			return 0;
 		}
 		$permalink = get_permalink( $id );

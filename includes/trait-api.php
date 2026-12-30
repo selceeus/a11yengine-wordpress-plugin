@@ -104,8 +104,11 @@ trait A11yEngine_Api {
 	}
 
 	private static function error_for_status( $status, $retry = '', $resource = '' ) {
-		if ( $status === 404 && preg_match( '~^(issue-list|page-counts|issue-clusters|risk-priorities|content-audit)\b~', $resource ) ) {
+		if ( $status === 404 && preg_match( '~^(issue-list|page-counts|issue-clusters|risk-priorities|content-audit|scans)\b~', $resource ) ) {
 			return new WP_Error( 'remote_http', 'This data is not available. Update the a11yengine app, then check the property selection.' );
+		}
+		if ( $status === 422 && $resource === 'scans' ) {
+			return new WP_Error( 'remote_http', 'a11yengine rejected the page URL. Its host must match the property base URL in a11yengine.' );
 		}
 		switch ( $status ) {
 			case 401:
@@ -162,7 +165,13 @@ trait A11yEngine_Api {
 			return new WP_Error( 'transport', 'Could not reach a11yengine. Check the connection and try again.' );
 		}
 		$status = wp_remote_retrieve_response_code( $response );
-		if ( $status !== ( $resource === 'scans' ? 201 : 200 ) ) {
+		$expected = array( 200 );
+		if ( $method === 'POST' && $resource === 'scans' ) {
+			$expected = array( 200, 201 );
+		} elseif ( $method === 'POST' && preg_match( '~/generate$~D', $resource ) ) {
+			$expected = array( 200, 202 );
+		}
+		if ( ! in_array( $status, $expected, true ) ) {
 			$retry = wp_remote_retrieve_header( $response, 'retry-after' );
 			if ( $status === 429 ) {
 				$seconds = is_numeric( $retry ) ? (int) $retry : ( strtotime( (string) $retry ) - time() );
@@ -171,13 +180,17 @@ trait A11yEngine_Api {
 			return self::error_for_status( $status, is_scalar( $retry ) ? (string) $retry : '', $resource );
 		}
 		$data = json_decode( wp_remote_retrieve_body( $response ), true );
-		if ( ! is_array( $data ) || ! self::valid_response( $resource, $data, $c, $body ) ) {
+		if ( ! is_array( $data ) || ! self::valid_response( $resource, $data, $c, $body, $method ) ) {
 			return new WP_Error( 'response', 'a11yengine returned an invalid or unexpected response.' );
 		}
 		return $data;
 	}
 
-	private static function valid_response( $resource, $body, $c, $sent = null ) {
+	private static function valid_response( $resource, $body, $c, $sent = null, $method = 'GET' ) {
+		if ( preg_match( '~/generate$~D', $resource ) ) {
+			return isset( $body['id'], $body['status'], $body['duplicate'] ) && is_scalar( $body['id'] )
+				&& in_array( $body['status'], array( 'pending', 'processing' ), true ) && is_bool( $body['duplicate'] );
+		}
 		if ( $resource === 'properties' ) {
 			if ( ! isset( $body['data'] ) || ! is_array( $body['data'] ) || ! isset( $body['generated_at'] ) || ! is_string( $body['generated_at'] ) ) {
 				return false;
@@ -192,11 +205,15 @@ trait A11yEngine_Api {
 		if ( ! isset( $body['property'] ) || ! is_array( $body['property'] ) || ! isset( $body['property']['id'], $body['property']['slug'] ) || ! is_scalar( $body['property']['id'] ) || (string) $body['property']['id'] !== (string) $c['property_id'] || $body['property']['slug'] !== $c['property_slug'] ) {
 			return false;
 		}
-		if ( $resource === 'scans' ) {
-			return isset( $body['scan_id'], $body['status'] ) && is_scalar( $body['scan_id'] ) && $body['status'] === 'pending';
+		if ( $resource === 'scans' && $method === 'POST' ) {
+			return isset( $body['scan_id'], $body['status'] ) && is_scalar( $body['scan_id'] )
+				&& in_array( $body['status'], array( 'pending', 'running' ), true ) && ( ! isset( $body['duplicate'] ) || is_bool( $body['duplicate'] ) );
 		}
 		if ( ! isset( $body['generated_at'] ) || ! is_string( $body['generated_at'] ) ) {
 			return false;
+		}
+		if ( $resource === 'scans' ) {
+			return isset( $body['data'] ) && self::valid_scans( $body['data'] );
 		}
 		if ( preg_match( '~^issues/([1-9][0-9]*)/findings$~D', $resource, $matches ) ) {
 			if ( ! isset( $body['issue_id'], $body['page_url'], $body['data'], $body['truncated'] )
@@ -233,8 +250,8 @@ trait A11yEngine_Api {
 		if ( $resource === 'page-counts' ) {
 			return self::valid_page_counts( $body, $sent['urls'] );
 		}
-		if ( in_array( $resource, array( 'issue-clusters', 'risk-priorities', 'content-audit' ), true ) ) {
-			return self::valid_report( $resource, $body );
+		if ( preg_match( '~^(issue-clusters|risk-priorities|content-audit)(\?|$)~D', $resource, $matches ) ) {
+			return self::valid_report( $matches[1], $body );
 		}
 		if ( $resource === 'risk-summary' ) {
 			if ( ! array_key_exists( 'risk_score', $body ) || ( $body['risk_score'] !== null && ! is_numeric( $body['risk_score'] ) )
@@ -255,8 +272,8 @@ trait A11yEngine_Api {
 	/** Return data with its fetch time and any refresh error; never cache failures as data. */
 	public static function read( $resource, $force = false, $body = null ) {
 		static $results = array();
-		if ( ! in_array( $resource, array( 'properties', 'risk-summary', 'issue-clusters', 'risk-priorities', 'content-audit' ), true )
-			&& ! preg_match( '/^issue-list\?[A-Za-z0-9_.~%&=-]*$/D', $resource )
+		if ( ! in_array( $resource, array( 'properties', 'risk-summary', 'issue-clusters', 'risk-priorities', 'content-audit', 'scans' ), true )
+			&& ! preg_match( '/^(issue-list|issue-clusters|risk-priorities|content-audit)\?[A-Za-z0-9_.~%&=-]*$/D', $resource )
 			&& ! ( $resource === 'page-counts' && ! empty( $body['urls'] ) ) ) {
 			return new WP_Error( 'resource', 'Unsupported resource.' );
 		}

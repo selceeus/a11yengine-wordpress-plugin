@@ -11,6 +11,7 @@ trait A11yEngine_Admin_Reports {
 			'clusters' => array( 'a11yengine-clusters', 'Issue Clusters' ),
 			'priorities' => array( 'a11yengine-priorities', 'Risk Priorities' ),
 			'content' => array( 'a11yengine-content', 'Content Audit' ),
+			'scans' => array( 'a11yengine-scans', 'Scans' ),
 			'settings' => array( 'a11yengine-settings', 'Settings' ),
 		);
 	}
@@ -94,45 +95,44 @@ trait A11yEngine_Admin_Reports {
 	}
 
 	public static function clusters_screen() {
-		$data = self::report_data( 'issue-clusters' );
-		if ( ! empty( $data['result']['data']['report'] ) ) {
-			foreach ( $data['result']['data']['report']['items'] as &$item ) {
-				$item['issues'] = array_map( array( __CLASS__, 'link_issue' ), $item['issues'] );
-			}
-			unset( $item );
-		}
-		self::render_screen( 'clusters', $data );
+		self::render_screen( 'clusters', self::report_data( 'issue-clusters' ) );
 	}
 
 	public static function priorities_screen() {
-		$data = self::report_data( 'risk-priorities' );
-		if ( ! empty( $data['result']['data']['report'] ) ) {
-			foreach ( $data['result']['data']['report']['items'] as &$item ) {
-				$item['issue'] = $item['issue'] === null ? null : self::link_issue( $item['issue'] );
-				$item['pages'] = array_map( array( __CLASS__, 'page_link' ), $item['pages'] );
-			}
-			unset( $item );
-		}
-		self::render_screen( 'priorities', $data );
+		self::render_screen( 'priorities', self::report_data( 'risk-priorities' ) );
 	}
 
 	public static function content_screen() {
-		$data = self::report_data( 'content-audit' );
-		if ( ! empty( $data['result']['data']['report'] ) ) {
-			foreach ( $data['result']['data']['report']['items'] as &$item ) {
-				$item['issue'] = $item['issue'] === null ? null : self::link_issue( $item['issue'] );
+		self::render_screen( 'content', self::report_data( 'content-audit' ) );
+	}
+
+	/** Read a report and add editor and preview links to its items. */
+	private static function linked_report( $resource ) {
+		$result = self::read( $resource );
+		if ( is_wp_error( $result ) || empty( $result['data']['report'] ) ) {
+			return $result;
+		}
+		foreach ( $result['data']['report']['items'] as &$item ) {
+			if ( $resource === 'issue-clusters' ) {
+				$item['issues'] = array_map( array( __CLASS__, 'link_issue' ), $item['issues'] );
+				continue;
+			}
+			$item['issue'] = $item['issue'] === null ? null : self::link_issue( $item['issue'] );
+			if ( $resource === 'risk-priorities' ) {
+				$item['pages'] = array_map( array( __CLASS__, 'page_link' ), $item['pages'] );
+			} else {
 				$item['page'] = $item['page_url'] === null ? null : self::page_link( $item['page_url'] );
 			}
-			unset( $item );
 		}
-		self::render_screen( 'content', $data );
+		unset( $item );
+		return $result;
 	}
 
 	private static function report_data( $resource ) {
 		return array(
 			'configured' => self::property_selected(),
 			'links' => self::screen_links(),
-			'result' => self::property_selected() ? self::ui_result( self::read( $resource ) ) : null,
+			'result' => self::property_selected() ? self::ui_result( self::linked_report( $resource ) ) : null,
 		);
 	}
 

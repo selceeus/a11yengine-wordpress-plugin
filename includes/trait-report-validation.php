@@ -55,6 +55,14 @@ trait A11yEngine_Report_Validation {
 			&& self::has_shape( $body['meta'], array( 'page' => 'int', 'per_page' => 'int', 'total' => 'int', 'last_page' => 'int' ) );
 	}
 
+	private static function valid_scans( $scans ) {
+		return self::all_have_shape( $scans, array(
+			'id' => 'scalar', 'status' => 'string', 'active' => 'bool', 'stalled' => 'bool', 'scope' => 'string', 'target_url' => '?string',
+			'pages_scanned' => '?int', 'pages_discovered' => '?int', 'total_violations' => '?int',
+			'created_at' => 'string', 'started_at' => '?string', 'completed_at' => '?string',
+		), 20 );
+	}
+
 	private static function valid_page_counts( $body, $urls ) {
 		if ( ! isset( $body['data'] ) || ! is_array( $body['data'] ) || count( $body['data'] ) !== count( $urls ) ) {
 			return false;
