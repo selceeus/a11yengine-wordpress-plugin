@@ -371,6 +371,45 @@ test('page rescan reports the queued request and ignores repeat activation', asy
     }
 });
 
+test('issue status saves only on request and reports the outcome', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ viewport: { width: 320, height: 800 } });
+        const requests = [];
+        const replies = [
+            { status: 502, json: { success: false, data: { message: 'Status was not confirmed: try again.' } } },
+            { status: 200, json: { success: true, data: { message: 'Issue 101 saved as Resolved.' } } },
+        ];
+        await page.route(shared.ajaxUrl, route => {
+            requests.push(route.request().postData());
+            return route.fulfill({ ...replies.shift(), headers: cors });
+        });
+        await load(page, [['a11ye-page-42', {
+            ...pageView,
+            result: result({ data: [{ ...issue, last_check: { scan_id: 9, completed_at: null, detected: true } }], meta: { total: 1 }, generated_at: 'now' }),
+            statusAction: { ajaxUrl: shared.ajaxUrl, nonce: 'status-change-nonce' },
+        }]]);
+        await page.getByText('Latest page scan: 1 still detected, 0 not detected.').waitFor();
+        const select = page.getByRole('combobox', { name: 'Status for issue 101' });
+        const save = page.getByRole('button', { name: 'Save status for issue 101' });
+        assert.equal(await save.getAttribute('aria-disabled'), 'true');
+        await select.selectOption('resolved');
+        assert.equal(requests.length, 0);
+        await save.click();
+        await page.getByRole('alert').filter({ hasText: 'Status was not confirmed' }).waitFor();
+        assert.equal(await select.inputValue(), 'resolved');
+        await save.click();
+        await page.getByRole('status').filter({ hasText: 'Issue 101 saved as Resolved.' }).waitFor();
+        assert.equal(await save.getAttribute('aria-disabled'), 'true');
+        assert.match(requests[1], /name="action"\r\n\r\na11yengine_issue_status/);
+        assert.match(requests[1], /name="status"\r\n\r\nresolved/);
+        assert.match(requests[1], /name="_wpnonce"\r\n\r\nstatus-change-nonce/);
+        await assertAccessible(page, '#a11ye-page-42');
+    } finally {
+        await browser.close();
+    }
+});
+
 test('copying a content suggestion reports success and failure', async () => {
     const browser = await chromium.launch();
     try {

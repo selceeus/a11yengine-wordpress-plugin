@@ -435,7 +435,7 @@ function view_data($html, $id)
     return json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR);
 }
 
-foreach (['admin_menu', 'admin_post_a11yengine_connection', 'admin_post_a11yengine_property', 'admin_post_a11yengine_refresh', 'admin_post_a11yengine_scan', 'admin_post_a11yengine_generate', 'wp_ajax_a11yengine_connection', 'wp_ajax_a11yengine_property', 'wp_ajax_a11yengine_refresh', 'wp_ajax_a11yengine_scan', 'wp_ajax_a11yengine_generate', 'wp_ajax_a11yengine_status', 'wp_ajax_a11yengine_page_scan', 'admin_init', 'admin_footer', 'add_meta_boxes', 'template_redirect'] as $hook) {
+foreach (['admin_menu', 'admin_post_a11yengine_connection', 'admin_post_a11yengine_property', 'admin_post_a11yengine_refresh', 'admin_post_a11yengine_scan', 'admin_post_a11yengine_generate', 'wp_ajax_a11yengine_connection', 'wp_ajax_a11yengine_property', 'wp_ajax_a11yengine_refresh', 'wp_ajax_a11yengine_scan', 'wp_ajax_a11yengine_generate', 'wp_ajax_a11yengine_status', 'wp_ajax_a11yengine_page_scan', 'wp_ajax_a11yengine_issue_status', 'admin_init', 'admin_footer', 'add_meta_boxes', 'template_redirect'] as $hook) {
     expect((bool) array_filter($GLOBALS['hooks'], function ($registered) use ($hook) {
         return $registered[0] === $hook && is_callable($registered[1]);
     }), 'Plugin hook must be registered with a callable callback: '.$hook);
@@ -558,6 +558,24 @@ expect($rescanned->data['success'] && strpos($rescanned->data['data']['message']
 $before = count($GLOBALS['requests']);
 $_POST['_wpnonce'] = wp_create_nonce('a11yengine_page_scan_43');
 expect(ajax_response(['A11yEngine_WordPress', 'page_scan'])->status === 403 && count($GLOBALS['requests']) === $before, 'A rescan nonce is bound to one page.');
+expect($pageData['statusAction']['nonce'] === wp_create_nonce('a11yengine_issue_status') && ! isset($editorData['statusAction']), 'Only administrators receive the status action.');
+$_POST = ['issue_id' => '101', 'status' => 'resolved', '_wpnonce' => wp_create_nonce('a11yengine_issue_status')];
+$GLOBALS['denied_caps'] = ['manage_options'];
+expect(ajax_response(['A11yEngine_WordPress', 'issue_status'])->status === 403 && count($GLOBALS['requests']) === $before, 'Status changes require administrator access.');
+$GLOBALS['denied_caps'] = [];
+$_POST['status'] = 'deleted';
+expect(ajax_response(['A11yEngine_WordPress', 'issue_status'])->status === 400 && count($GLOBALS['requests']) === $before, 'Unknown statuses never reach the API.');
+$_POST['status'] = 'resolved';
+$statusBody = ['property' => ['id' => 7, 'slug' => 'example'], 'issue' => ['id' => 101, 'status' => 'resolved'], 'generated_at' => 'now'];
+$GLOBALS['responses'][] = response(200, $statusBody);
+$beforeChange = get_option(A11yEngine_WordPress::GENERATION);
+$changed = ajax_response(['A11yEngine_WordPress', 'issue_status']);
+$last = end($GLOBALS['requests']);
+expect($changed->data['success'] && substr($last[0], -strlen('/example/issues/101/status')) === '/example/issues/101/status' && json_decode($last[1]['body'], true) === ['status' => 'resolved'], 'Status changes must post only the new status for that issue.');
+expect(get_option(A11yEngine_WordPress::GENERATION) === $beforeChange + 1, 'A status change must invalidate cached issue lists.');
+$GLOBALS['responses'][] = response(200, array_merge($statusBody, ['issue' => ['id' => 101, 'status' => 'open']]));
+expect(! ajax_response(['A11yEngine_WordPress', 'issue_status'])->data['success'], 'An unconfirmed status must not be reported as saved.');
+$before = count($GLOBALS['requests']);
 $GLOBALS['denied_caps'] = [];
 $_POST = [];
 // Later checks rely on reads cached before the rescan invalidated them.
