@@ -376,14 +376,27 @@ foreach (['admin_menu', 'admin_post_a11yengine_connection', 'admin_post_a11yengi
     }), 'Plugin hook must be registered with a callable callback: '.$hook);
 }
 A11yEngine_WordPress::menu();
+$adminHook = array_values(array_filter($GLOBALS['hooks'], function ($registered) {
+    return $registered[0] === 'admin_enqueue_scripts';
+}));
+expect(count($adminHook) === 1 && is_callable($adminHook[0][1]), 'Admin styles must load through the WordPress admin asset hook.');
+call_user_func($adminHook[0][1]);
+$adminStyle = end($GLOBALS['enqueued_styles']);
+expect($adminStyle[0] === 'a11yengine-admin' && $adminStyle[1] === plugin_dir_url(A11YENGINE_WORDPRESS_FILE).'css/admin.css', 'The admin stylesheet must load directly from the plugin CSS directory.');
+expect($adminStyle[3] === (string) filemtime(dirname(A11YENGINE_WORDPRESS_FILE).'/css/admin.css'), 'Admin CSS must use its modification time for cache invalidation without a rebuild.');
+$styleCount = count($GLOBALS['enqueued_styles']);
+$GLOBALS['allowed'] = false;
+call_user_func($adminHook[0][1]);
+$GLOBALS['allowed'] = true;
+expect(count($GLOBALS['enqueued_styles']) === $styleCount, 'Users without the plugin menu must not load its admin styles.');
 $menu = end($GLOBALS['menu_pages']);
-expect($menu[1] === 'a11yengine' && $menu[2] === 'manage_options' && $menu[3] === 'a11yengine' && is_callable($menu[4]), 'The branded menu must retain its capability, slug and overview callback.');
+expect($menu[1] === 'A11yengine' && $menu[2] === 'manage_options' && $menu[3] === 'a11yengine' && is_callable($menu[4]), 'The branded menu must retain its capability, slug and overview callback.');
 expect($menu[5] === plugin_dir_url(A11YENGINE_WORDPRESS_FILE).'favicon.svg', 'The navigation icon must use the bundled favicon rather than a Dashicon.');
 $favicon = dirname(A11YENGINE_WORDPRESS_FILE).'/favicon.svg';
 expect(is_file($favicon), 'The navigation favicon must be included in the plugin package.');
 $svg = new DOMDocument;
 expect($svg->load($favicon) && $svg->documentElement->localName === 'svg', 'The bundled navigation icon must be a valid SVG.');
-expect($svg->documentElement->getAttribute('width') === '20' && $svg->documentElement->getAttribute('height') === '20', 'The favicon must fit the native WordPress menu icon slot without additional styling.');
+expect($svg->documentElement->hasAttribute('viewBox'), 'The navigation favicon must have a viewBox for scaling.');
 
 A11yEngine_WordPress::add_page_box((object) ['ID' => 42]);
 expect(end($GLOBALS['enqueued_scripts'])[1] === 'https://wordpress.example/wp-content/plugins/a11yengine-wordpress/js/ui.js', 'Editor must enqueue the bundled React UI.');

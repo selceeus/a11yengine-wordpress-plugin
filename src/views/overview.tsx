@@ -94,9 +94,16 @@ export function Overview({ data: initialData }: { data: OverviewData }) {
     }
     const formProps = { data, pending, onSubmit: submit };
     return <div className="a11ye-content mx-auto max-w-6xl space-y-6 py-6">
-        <header><h1 className="text-2xl font-bold">Accessibility</h1><p className="text-sm text-muted-foreground">A11yEngine for WordPress</p></header>
-        <div role="status" aria-atomic="true">{pending ? `${actionLabels[pending]}...` : ''}</div>
-        <div ref={noticeRef} tabIndex={-1} role={data.notice?.error ? 'alert' : 'status'} aria-atomic="true" className={data.notice ? `border p-4 text-sm ${data.notice.error ? 'border-destructive text-destructive' : ''}` : undefined}>{data.notice?.message}</div>
+        <header>
+          <h1 className="text-2xl font-bold sr-only">A11yEngine for WordPress</h1>
+          <img src="/wp-content/plugins/a11yengine-wordpress/logo.svg" alt="A11yEngine for WordPress" className="h-9"></img>
+        </header>
+        <div role="status" aria-atomic="true">
+          {pending ? `${actionLabels[pending]}...` : ''}
+        </div>
+        <div ref={noticeRef} tabIndex={-1} role={data.notice?.error ? 'alert' : 'status'} aria-atomic="true" className={data.notice ? `border p-4 text-sm ${data.notice.error ? 'border-destructive text-destructive' : ''}` : undefined}>
+          {data.notice?.message}
+        </div>
         <Section title="Connection" description="The API key is stored on the WordPress server and grants agency-wide access. Use a key with the wordpress scope.">
             <ActionForm {...formProps} action="connection">
                 <div className="space-y-2"><Label htmlFor="a11ye-origin">a11yengine origin</Label><Input className="h-11" type="url" required id="a11ye-origin" name="origin" defaultValue={connection.origin} placeholder="https://a11yengine.example" aria-describedby="a11ye-origin-help" /><p id="a11ye-origin-help" className="text-sm text-muted-foreground">Use a public HTTPS origin. Local .local origins require local development configuration.</p></div>

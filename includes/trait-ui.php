@@ -3,6 +3,17 @@
 defined( 'ABSPATH' ) || exit;
 
 trait A11yEngine_Ui {
+	public static function enqueue_admin_styles() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		$path = dirname( A11YENGINE_WORDPRESS_FILE ) . '/css/admin.css';
+		if ( ! is_file( $path ) ) {
+			wp_die( esc_html__( 'The accessibility admin stylesheet is missing. Reinstall the complete plugin package.', 'a11yengine-wordpress' ) );
+		}
+		wp_enqueue_style( 'a11yengine-admin', plugin_dir_url( A11YENGINE_WORDPRESS_FILE ) . 'css/admin.css', array(), (string) filemtime( $path ) );
+	}
+
 	private static function render_ui( $view, $data, $id ) {
 		$payload = wp_json_encode(
 			array_merge( $data, array( 'view' => $view ) ),

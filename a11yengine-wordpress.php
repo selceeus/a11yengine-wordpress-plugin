@@ -38,6 +38,7 @@ final class A11yEngine_WordPress {
 	public static function register() {
 		add_action( 'plugins_loaded', array( __CLASS__, 'init_updates' ) );
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
+		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'enqueue_admin_styles' ) );
 		add_action( 'admin_post_a11yengine_connection', array( __CLASS__, 'save_connection' ) );
 		add_action( 'admin_post_a11yengine_property', array( __CLASS__, 'save_property' ) );
 		add_action( 'admin_post_a11yengine_refresh', array( __CLASS__, 'refresh' ) );

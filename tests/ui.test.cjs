@@ -1,7 +1,25 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
-const { load } = require('./ui-fixture.cjs');
+const { root, load } = require('./ui-fixture.cjs');
+const path = require('node:path');
+
+test('admin CSS overrides only the A11yEngine menu icon', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        await page.setContent('<style>#adminmenu .wp-menu-image img { opacity: 0.6; }</style><ul id="adminmenu"><li class="toplevel_page_a11yengine"><span class="wp-menu-image"><img alt="" /></span></li><li class="toplevel_page_other"><span class="wp-menu-image"><img alt="" /></span></li></ul>');
+        await page.addStyleTag({ path: path.join(root, 'css', 'admin.css') });
+        assert.equal(await page.locator('.toplevel_page_a11yengine img').evaluate(image => getComputedStyle(image).opacity), '1');
+        assert.deepEqual(await page.locator('.toplevel_page_a11yengine img').evaluate(image => {
+            const { width, height } = getComputedStyle(image);
+            return { width, height };
+        }), { width: '20px', height: '20px' });
+        assert.equal(await page.locator('.toplevel_page_other img').evaluate(image => getComputedStyle(image).opacity), '0.6');
+    } finally {
+        await browser.close();
+    }
+});
 
 const result = data => ({ data, error: null, staleError: null, fetchedAt: 1700000000 });
 const issue = { id: 101, page_url: 'https://example.test/about/', rule_key: 'image-alt', severity: 'high', wcag_criteria: '1.1.1', status: 'open', description: '<img src=x onerror="window.injected=true">', first_detected_at: null, previewUrl: '/about/?a11ye_issue=101&a11ye_nonce=preview-nonce' };
@@ -14,6 +32,19 @@ const overview = {
     risk: result({ risk_score: null, snapshot_date: null, issue_counts: { high: 3, total: 3 }, generated_at: 'now' }),
     issues: result({ data: [issue], generated_at: 'now', priorityCount: 3 }),
 };
+
+test('overview retains its branding without the example dashboard header', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ viewport: { width: 375, height: 800 } });
+        await load(page, [['a11ye-overview', overview]]);
+        await page.getByRole('heading', { name: 'A11yEngine for WordPress' }).waitFor();
+        assert.equal(await page.getByRole('img', { name: 'A11yEngine for WordPress' }).count(), 1);
+        assert.equal(await page.getByText('Job Management').count(), 0);
+    } finally {
+        await browser.close();
+    }
+});
 
 test('shadcn views retain secure form contracts, escape remote text, and isolate styling', async () => {
     const browser = await chromium.launch();

@@ -3,8 +3,16 @@
 defined( 'ABSPATH' ) || exit;
 
 trait A11yEngine_Admin_Overview {
+
 	public static function menu() {
-		add_menu_page( 'Accessibility', 'a11yengine', 'manage_options', 'a11yengine', array( __CLASS__, 'overview' ), plugin_dir_url( A11YENGINE_WORDPRESS_FILE ) . 'favicon.svg' );
+		add_menu_page(
+			'Accessibility',
+			'A11yengine',
+			'manage_options',
+			'a11yengine',
+			array( __CLASS__, 'overview' ),
+			plugin_dir_url( A11YENGINE_WORDPRESS_FILE ) . 'favicon.svg'
+		);
 	}
 
 	public static function overview() {
