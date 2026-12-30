@@ -21,6 +21,12 @@ trait A11yEngine_Ui {
 	}
 
 	private static function render_data( $view, $data, $id ) {
+		if ( ! in_array( $view, array( 'column', 'preview' ), true ) && current_user_can( 'manage_options' ) ) {
+			$data['statusAction'] = array(
+				'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+				'nonce'   => wp_create_nonce( 'a11yengine_issue_status' ),
+			);
+		}
 		$payload = wp_json_encode(
 			array_merge( $data, array( 'view' => $view ) ),
 			JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT

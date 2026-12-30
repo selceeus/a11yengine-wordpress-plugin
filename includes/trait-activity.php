@@ -92,6 +92,48 @@ trait A11yEngine_Activity {
 		) );
 	}
 
+	private static function issue_statuses() {
+		return array(
+			'open'           => 'Open',
+			'in_progress'    => 'In progress',
+			'resolved'       => 'Resolved',
+			'ignored'        => 'Ignored',
+			'false_positive' => 'False positive',
+		);
+	}
+
+	public static function issue_status() {
+		$fail = static function ( $message, $status = 400 ) {
+			wp_send_json_error( array( 'message' => $message ), $status );
+		};
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return $fail( 'You are not allowed to change issue statuses.', 403 );
+		}
+		if ( ! check_ajax_referer( 'a11yengine_issue_status', '_wpnonce', false ) ) {
+			return $fail( 'Your session has expired. Reload the page before trying again.', 403 );
+		}
+		$issue_id = isset( $_POST['issue_id'] ) && is_string( $_POST['issue_id'] ) && ctype_digit( $_POST['issue_id'] ) ? (int) $_POST['issue_id'] : 0;
+		$status = isset( $_POST['status'] ) && is_string( $_POST['status'] ) ? wp_unslash( $_POST['status'] ) : '';
+		$statuses = self::issue_statuses();
+		if ( $issue_id < 1 || ! isset( $statuses[ $status ] ) ) {
+			return $fail( 'Choose a valid issue and status.' );
+		}
+		$c = self::configured( true );
+		if ( is_wp_error( $c ) ) {
+			return $fail( $c->get_error_message() );
+		}
+		if ( get_transient( self::backoff_key( $c ) ) ) {
+			return $fail( 'Requests are temporarily paused after rate limiting. Try again later.', 429 );
+		}
+		$result = self::request( 'issues/' . $issue_id . '/status', 'POST', $c, array( 'status' => $status ) );
+		if ( is_wp_error( $result ) ) {
+			return $fail( 'Status was not confirmed: ' . $result->get_error_message() );
+		}
+		self::invalidate_reads();
+		delete_transient( self::cache_key( 'risk-summary', $c ) );
+		wp_send_json_success( array( 'message' => 'Issue ' . $issue_id . ' saved as ' . $statuses[ $status ] . '.' ) );
+	}
+
 	public static function generate_report() {
 		self::authorize( 'a11yengine_generate' );
 		$resource = isset( $_POST['report'] ) && is_string( $_POST['report'] ) ? wp_unslash( $_POST['report'] ) : '';

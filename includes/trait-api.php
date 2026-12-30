@@ -107,6 +107,9 @@ trait A11yEngine_Api {
 		if ( $status === 404 && preg_match( '~^(issue-list|page-counts|issue-clusters|risk-priorities|content-audit|scans)\b~', $resource ) ) {
 			return new WP_Error( 'remote_http', 'This data is not available. Update the a11yengine app, then check the property selection.' );
 		}
+		if ( $status === 404 && preg_match( '~^issues/[0-9]+/status$~D', $resource ) ) {
+			return new WP_Error( 'remote_http', 'The issue was not found. Update the a11yengine app, then check the property selection.' );
+		}
 		if ( $status === 422 && $resource === 'scans' ) {
 			return new WP_Error( 'remote_http', 'a11yengine rejected the page URL. Its host must match the property base URL in a11yengine.' );
 		}
@@ -214,6 +217,10 @@ trait A11yEngine_Api {
 		}
 		if ( $resource === 'scans' ) {
 			return isset( $body['data'] ) && self::valid_scans( $body['data'] );
+		}
+		if ( preg_match( '~^issues/([1-9][0-9]*)/status$~D', $resource, $matches ) ) {
+			return isset( $body['issue']['id'], $body['issue']['status'] ) && (string) $body['issue']['id'] === $matches[1]
+				&& $body['issue']['status'] === $sent['status'];
 		}
 		if ( preg_match( '~^issues/([1-9][0-9]*)/findings$~D', $resource, $matches ) ) {
 			if ( ! isset( $body['issue_id'], $body['page_url'], $body['data'], $body['truncated'] )

@@ -196,4 +196,6 @@ export type PreviewData = {
         truncated: boolean;
     } | null;
 };
-export type Payload = OverviewData | SettingsData | ScansData | IssuesData | ClustersData | PrioritiesData | ContentData | PageData | ColumnData | PreviewData;
+/** Present only for users who may change issue statuses. */
+export type StatusAction = { ajaxUrl: string; nonce: string };
+export type Payload = (OverviewData | SettingsData | ScansData | IssuesData | ClustersData | PrioritiesData | ContentData | PageData | ColumnData | PreviewData) & { statusAction?: StatusAction };

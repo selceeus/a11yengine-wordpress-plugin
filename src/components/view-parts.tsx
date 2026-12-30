@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { ChevronDownIcon } from 'lucide-react';
+import { IssueStatus } from '@/components/issue-status';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -120,7 +121,7 @@ export function Issues({ issues, caption, compact = false }: { issues: ListedIss
             <TableCell className="min-w-48 max-w-64 whitespace-normal break-all">{issue.page_url}</TableCell><TableCell>{issue.rule_key}</TableCell>
             <TableCell><Badge variant="secondary">{issue.severity}</Badge></TableCell>
             {!compact && <TableCell>{issue.wcag_criteria || 'Not available'}</TableCell>}
-            <TableCell>{label(issue.status)}</TableCell>
+            <TableCell><IssueStatus issue={issue} /></TableCell>
             {!compact && <><TableCell className="min-w-48 max-w-96 whitespace-normal">{issue.description}</TableCell><TableCell>{issue.first_detected_at || 'Not available'}</TableCell></>}
             {checked && <TableCell className="min-w-40 whitespace-normal">{lastCheck(issue.last_check)}</TableCell>}
             <TableCell className="min-w-40 whitespace-normal"><IssueLinks issue={issue} /></TableCell>

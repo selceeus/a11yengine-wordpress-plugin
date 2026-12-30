@@ -3,7 +3,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ClusterList, ContentList, Insight, PriorityList } from '@/components/insights';
 import { Issues, Message, MismatchWarning, ResultStatus, Section, formatDate } from '@/components/view-parts';
-import type { PageData, ColumnData } from '@/types';
+import type { PageData, ColumnData, ListedIssue } from '@/types';
 
 function Rescan({ rescan, postId }: { rescan: NonNullable<PageData['rescan']>; postId: number }) {
     const [state, setState] = useState<{ busy: boolean; done: boolean; error: boolean; message: string }>({ busy: false, done: false, error: false, message: '' });
@@ -32,6 +32,16 @@ function Rescan({ rescan, postId }: { rescan: NonNullable<PageData['rescan']>; p
     </div>;
 }
 
+function LatestPageScan({ issues }: { issues: ListedIssue[] }) {
+    if (issues.every(issue => issue.last_check === undefined)) return null;
+    const checks = issues.flatMap(issue => issue.last_check ? [issue.last_check] : []);
+    const detected = checks.filter(check => check.detected).length;
+    const unchecked = issues.length - checks.length;
+    return <p className="font-medium">{checks.length
+        ? `Latest page scan: ${detected} still detected, ${checks.length - detected} not detected${unchecked ? `, ${unchecked} not checked` : ''}.`
+        : 'Latest page scan: none has checked these issues yet.'}</p>;
+}
+
 export function Page({ data }: { data: PageData }) {
     const list = data.result?.data;
     const { freshness } = data;
@@ -45,6 +55,7 @@ export function Page({ data }: { data: PageData }) {
             {data.rescan && <Rescan rescan={data.rescan} postId={data.postId} />}
             {list && (list.data.length ? <>
                 <p>{list.meta.total} active {list.meta.total === 1 ? 'issue' : 'issues'}{list.meta.total > list.data.length ? `; showing the first ${list.data.length}` : ''}.</p>
+                <LatestPageScan issues={list.data} />
                 <Issues issues={list.data} caption="Issues for this page" />
             </> : <p>No active issues matched this URL; coverage unknown.</p>)}
             {data.allUrl && <p><a href={data.allUrl}>View all issues for this page</a></p>}

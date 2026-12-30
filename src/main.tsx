@@ -1,5 +1,6 @@
 import { Component, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { StatusProvider } from '@/components/issue-status';
 import style from './style.css?inline';
 import type { Payload } from './types';
 import { Overview } from './views/overview';
@@ -49,7 +50,7 @@ for (const host of document.querySelectorAll<HTMLElement>('[data-a11ye-view]')) 
         sheet.textContent = style;
         const container = document.createElement('div');
         shadow.append(sheet, container);
-        createRoot(container).render(<ViewBoundary><View data={data} host={host} /></ViewBoundary>);
+        createRoot(container).render(<ViewBoundary><StatusProvider action={data.statusAction}><View data={data} host={host} /></StatusProvider></ViewBoundary>);
     } catch (error) {
         console.error('A11yEngine initialization failed:', error);
         const message = document.createElement('p');
