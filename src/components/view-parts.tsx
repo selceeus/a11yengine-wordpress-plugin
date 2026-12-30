@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardContent, CardDescription } from '@/components/ui/card';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell, TableCaption } from '@/components/ui/table';
-import type { ListedIssue, ReadResult, ReportData } from '@/types';
+import type { ListedIssue, ReadResult, ReportData, UrlMismatch } from '@/types';
 
 export function Section({ title, description, children, level = 2 }: { title: string; description?: string; children: ReactNode; level?: 2 | 3 }) {
     const Heading = level === 2 ? 'h2' : 'h3';
@@ -40,11 +40,23 @@ export function Facts({ facts }: { facts: [string, string | number | null][] }) 
 }
 
 export function IssueLinks({ issue }: { issue: ListedIssue }) {
-    if (!issue.editUrl && !issue.previewUrl) return <p className="text-sm text-muted-foreground">Not matched to an editable page on this site.</p>;
-    return <p className="flex flex-wrap gap-x-4 gap-y-1">
-        {issue.editUrl && <a className="inline-block min-h-6" href={issue.editUrl}>Edit page<span className="sr-only"> for issue {issue.id}</span></a>}
-        {issue.previewUrl && <a className="inline-block min-h-6" href={issue.previewUrl}>Preview locations<span className="sr-only"> for issue {issue.id}</span></a>}
-    </p>;
+    return <div className="space-y-1">
+        {!issue.editUrl && !issue.previewUrl && <p className="text-sm text-muted-foreground">Not matched to an editable page on this site.</p>}
+        <p className="flex flex-wrap gap-x-4 gap-y-1">
+            {issue.editUrl && <a className="inline-block min-h-6" href={issue.editUrl}>Edit page<span className="sr-only"> for issue {issue.id}</span></a>}
+            {issue.previewUrl && <a className="inline-block min-h-6" href={issue.previewUrl}>Preview locations<span className="sr-only"> for issue {issue.id}</span></a>}
+            {issue.appUrl && <a className="inline-block min-h-6" href={issue.appUrl}>View in A11yEngine<span className="sr-only">: issue {issue.id}</span></a>}
+        </p>
+    </div>;
+}
+
+export function MismatchWarning({ mismatch }: { mismatch?: UrlMismatch }) {
+    return mismatch ? <Message><span className="break-all">The selected A11yEngine property uses {mismatch.propertyUrl}, but this site is {mismatch.siteUrl}. Issues only match identical URLs, so pages here may appear to have none.</span></Message> : null;
+}
+
+function lastCheck(check: ListedIssue['last_check']) {
+    if (!check) return 'Not available';
+    return check.detected ? `Still detected (scan ${check.scan_id})` : `Not detected in scan ${check.scan_id}`;
 }
 
 export function Disclosure({ label: title, children }: { label: string; children: ReactNode }) {
@@ -90,6 +102,7 @@ export function Report<T extends { items: unknown[] }>({ data, name, children }:
         {data.result.data && !report && !generating && attempt?.status !== 'failed' && <Message>No {name} report has been generated yet. <a href={data.links.scans}>Generate one from Scans</a>.</Message>}
         {report && <>
             {report.generated_at && <p className="text-sm">Report generated: <time dateTime={report.generated_at}>{new Date(report.generated_at).toLocaleString()}</time>. It may not reflect changes made since then.</p>}
+            {report.appUrl && <p className="text-sm"><a className="inline-block min-h-6" href={report.appUrl}>View the full {name} report in A11yEngine</a></p>}
             {report.truncated && <Message>Only the first {report.items.length} entries are shown. See a11yengine for the full report.</Message>}
             {report.items.length ? children(report) : <p>This report has no recommendations. This does not confirm that the site is accessible.</p>}
         </>}
@@ -97,8 +110,9 @@ export function Report<T extends { items: unknown[] }>({ data, name, children }:
 }
 
 export function Issues({ issues, caption, compact = false }: { issues: ListedIssue[]; caption: string; compact?: boolean }) {
-    const titles = ['Issue ID', 'Page URL', 'Rule', 'Severity', ...(compact ? ['Status'] : ['WCAG', 'Status', 'Description', 'First detected']), 'Actions'];
-    return <Table containerLabel={`Scrollable ${caption}`}>
+    const checked = !compact && issues.some(issue => issue.last_check !== undefined);
+    const titles = ['Issue ID', 'Page URL', 'Rule', 'Severity', ...(compact ? ['Status'] : ['WCAG', 'Status', 'Description', 'First detected']), ...(checked ? ['Latest page scan'] : []), 'Actions'];
+    return <><Table containerLabel={`Scrollable ${caption}`}>
         <TableCaption>{caption}</TableCaption>
         <TableHeader><TableRow>{titles.map(title => <TableHead key={title} scope="col">{title}</TableHead>)}</TableRow></TableHeader>
         <TableBody>{issues.map(issue => <TableRow key={issue.id}>
@@ -108,7 +122,9 @@ export function Issues({ issues, caption, compact = false }: { issues: ListedIss
             {!compact && <TableCell>{issue.wcag_criteria || 'Not available'}</TableCell>}
             <TableCell>{label(issue.status)}</TableCell>
             {!compact && <><TableCell className="min-w-48 max-w-96 whitespace-normal">{issue.description}</TableCell><TableCell>{issue.first_detected_at || 'Not available'}</TableCell></>}
+            {checked && <TableCell className="min-w-40 whitespace-normal">{lastCheck(issue.last_check)}</TableCell>}
             <TableCell className="min-w-40 whitespace-normal"><IssueLinks issue={issue} /></TableCell>
         </TableRow>)}</TableBody>
-    </Table>;
+    </Table>
+    {checked && <p className="text-sm text-muted-foreground">"Not detected" may mean that scan used different checks. Verify the fix before closing an issue.</p>}</>;
 }

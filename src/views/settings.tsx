@@ -32,6 +32,15 @@ export function Settings({ data: initialData }: { data: SettingsData }) {
                 <Button type="submit" className="min-h-11" disabled={!!properties.staleError}>Confirm property</Button>
             </ActionForm>}
         </Section>}
+        {forms.data.diagnostics && <Section title="Diagnostics" description="Checks for why issues might not appear on this site.">
+            <ul className="space-y-2">{forms.data.diagnostics.checks.map(check => <li key={check.label} className="border p-3 text-sm break-words">
+                <span className="font-semibold">{check.label}: {check.ok ? 'OK' : 'Needs attention'}.</span> {check.detail}
+            </li>)}</ul>
+            {forms.data.diagnostics.unmatched.length > 0 && <div className="space-y-1 text-sm">
+                <h3 className="font-semibold">Unmatched issue URLs (examples)</h3>
+                <ul className="list-inside list-disc break-all">{forms.data.diagnostics.unmatched.map(url => <li key={url}>{url}</li>)}</ul>
+            </div>}
+        </Section>}
         {connection.propertyId && connection.propertySlug && <p><a href={links.overview}>Go to the accessibility overview</a></p>}
     </div>;
 }

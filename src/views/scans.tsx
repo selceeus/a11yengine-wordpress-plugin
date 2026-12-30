@@ -76,7 +76,7 @@ export function Scans({ data: initialData }: { data: ScansData }) {
                     <TableCaption>The 20 most recent scans</TableCaption>
                     <TableHeader><TableRow>{['Scan', 'Scope', 'Status', 'Pages scanned', 'Issues found', 'Requested', 'Completed'].map(title => <TableHead key={title} scope="col">{title}</TableHead>)}</TableRow></TableHeader>
                     <TableBody>{scans.map(scan => <TableRow key={scan.id}>
-                        <TableHead scope="row" className="font-normal">{scan.id}</TableHead>
+                        <TableHead scope="row" className="font-normal">{data.appUrl ? <a className="inline-block min-h-6 min-w-6" href={`${data.appUrl}/scans/${scan.id}`}>{scan.id}<span className="sr-only">, view scan in A11yEngine</span></a> : scan.id}</TableHead>
                         <TableCell className="min-w-40 whitespace-normal break-all">{label(scan.scope)}{scan.target_url ? `: ${scan.target_url}` : ''}</TableCell>
                         <TableCell>{scanStatus(scan)}</TableCell>
                         <TableCell>{scan.pages_scanned ?? 'Not available'}</TableCell>

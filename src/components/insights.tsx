@@ -21,6 +21,7 @@ export function Insight<T extends { items: unknown[] }>({ title, level, result, 
         {attempt === 'failed' && <p className="text-sm">The latest generation failed.{report ? ' Showing the previous report.' : ''}</p>}
         {result.data && !report && <p className="text-sm">Not generated yet.</p>}
         {report && (report.items.length ? children(report.items) : <p className="text-sm">{empty}</p>)}
+        {report?.appUrl && <a className="inline-block min-h-6 text-sm" href={report.appUrl}>View in A11yEngine<span className="sr-only">: {title}</span></a>}
     </div>;
 }
 
@@ -37,10 +38,13 @@ export function PriorityList({ items }: { items: PriorityItem[] }) {
     </li>)}</ol>;
 }
 
+export const owners = { content: 'Content editor', developer: 'Developer', both: 'Content editor and developer' };
+
 export function ClusterList({ items }: { items: ClusterItem[] }) {
     return <ul className="space-y-3">{items.map((item, index) => <li key={index} className="space-y-1 border p-3">
         <p className="font-medium">{item.name}</p>
         <p className="text-sm text-muted-foreground">{item.active_issue_count} active {item.active_issue_count === 1 ? 'issue' : 'issues'} on {item.active_page_count} {item.active_page_count === 1 ? 'page' : 'pages'}</p>
+        {item.owner && <p className="text-sm">Suggested owner: {owners[item.owner]}</p>}
         {item.recommended_fix && <p className="text-sm">Suggested fix: {item.recommended_fix}</p>}
     </li>)}</ul>;
 }

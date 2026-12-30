@@ -15,7 +15,11 @@ export type ListedIssue = {
     first_detected_at?: string | null;
     previewUrl?: string | null;
     editUrl?: string | null;
+    appUrl?: string | null;
+    /** Absent when the app is older than this plugin. */
+    last_check?: { scan_id: number; completed_at: string | null; detected: boolean } | null;
 };
+export type UrlMismatch = { propertyUrl: string; siteUrl: string } | null;
 export type Links = Record<'overview' | 'issues' | 'clusters' | 'priorities' | 'content' | 'scans' | 'settings', string>;
 
 export type FormAction = 'connection' | 'property' | 'refresh' | 'scan' | 'generate';
@@ -27,6 +31,7 @@ export type FormViewData = {
     connection: { origin: string; hasKey: boolean; propertyId: string; propertySlug: string };
     siteUrl: string;
     links: Links;
+    appUrl?: string | null;
     notice: { message: string; error: boolean } | null;
 };
 export type ScanItem = {
@@ -51,6 +56,7 @@ export type OverviewData = FormViewData & {
     priorities: ReportData<PrioritiesReport> | null;
     clusters: ReportData<ClustersReport> | null;
     content: ReportData<ContentReport> | null;
+    urlMismatch?: UrlMismatch;
 };
 export type ScanReportStatus = {
     resource: string;
@@ -68,6 +74,7 @@ export type ScansData = FormViewData & {
 export type SettingsData = FormViewData & {
     view: 'settings';
     properties: ReadResult<{ data: { id: number; name: string; base_url: string }[]; generated_at: string }> | null;
+    diagnostics?: { checks: { label: string; ok: boolean; detail: string }[]; unmatched: string[] };
 };
 
 export type IssuesData = {
@@ -83,7 +90,7 @@ export type IssuesData = {
 
 export type ReportData<T> = ReadResult<{
     attempt: { status: string; requested_at: string | null } | null;
-    report: (T & { generated_at: string | null; truncated: boolean }) | null;
+    report: (T & { generated_at: string | null; truncated: boolean; appUrl?: string | null }) | null;
     generated_at: string;
 }>;
 type ReportScreen<View extends string, T> = {
@@ -107,6 +114,7 @@ export type ClusterItem = {
     active_page_count: number;
     issues: ListedIssue[];
     issues_truncated: boolean;
+    owner?: 'content' | 'developer' | 'both' | null;
 };
 export type ClustersReport = { issues_analyzed: number; items: ClusterItem[] };
 export type ClustersData = ReportScreen<'clusters', ClustersReport>;
@@ -165,10 +173,21 @@ export type PageData = {
     content: ReportData<ContentReport> | null;
     freshness: { lastScanAt: string | null; edited: boolean; active: boolean } | null;
     rescan: { ajaxUrl: string; nonce: string } | null;
+    urlMismatch?: UrlMismatch;
 };
 export type ColumnData = { view: 'column'; message: string; total: number | null; editorUrl: string | null };
+export type ElementContext = {
+    blocks: Record<string, { name: string; title: string }>;
+    blockEditUrl: string | null;
+    selectsBlocks: boolean;
+    diviLabels: Record<string, (string | null)[]>;
+    visualBuilderUrl: string;
+    themeBuilderUrl: string | null;
+    postEditUrl: string;
+};
 export type PreviewData = {
     view: 'preview';
+    elements?: ElementContext;
     editorUrl: string;
     error: string | null;
     preview: {

@@ -77,6 +77,10 @@ trait A11yEngine_Page_Integration {
 				}
 			}
 		}
+		$unmatched = array_filter( $counts, static function ( $count ) {
+			return $count['total'] === 0;
+		} );
+		$mismatch = $unmatched ? self::url_mismatch() : null;
 		$history = $counts ? self::read( 'scans' ) : null;
 		$scans = $history === null || is_wp_error( $history ) ? array() : $history['data']['data'];
 		foreach ( $urls as $post_id => $url ) {
@@ -85,6 +89,9 @@ trait A11yEngine_Page_Integration {
 			$editor_url = null;
 			if ( $total === 0 ) {
 				$message .= ' No active issues matched this URL; coverage unknown.';
+				if ( $mismatch ) {
+					$message .= ' The A11yEngine property address differs from this site, so issues cannot be matched.';
+				}
 			} elseif ( $total !== null ) {
 				$parts = array();
 				foreach ( array( 'critical', 'high', 'medium', 'low' ) as $severity ) {
@@ -127,6 +134,7 @@ trait A11yEngine_Page_Integration {
 			'content' => null,
 			'freshness' => null,
 			'rescan' => null,
+			'urlMismatch' => null,
 		);
 		if ( $published && self::property_selected() ) {
 			$permalink = get_permalink( $post->ID );
@@ -142,6 +150,7 @@ trait A11yEngine_Page_Integration {
 				$data['priorities'] = self::ui_result( self::linked_report( 'risk-priorities' . $filter ) );
 				$data['clusters'] = self::ui_result( self::linked_report( 'issue-clusters' . $filter ) );
 				$data['content'] = self::ui_result( self::linked_report( 'content-audit' . $filter ) );
+				$data['urlMismatch'] = $data['result']['data']['data'] ? null : self::url_mismatch();
 				$history = self::read( 'scans' );
 				if ( ! is_wp_error( $history ) ) {
 					$data['freshness'] = self::freshness( $history['data']['data'], $post->ID, $permalink );

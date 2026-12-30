@@ -20,6 +20,8 @@ require_once __DIR__ . '/includes/trait-admin-actions.php';
 require_once __DIR__ . '/includes/trait-admin-overview.php';
 require_once __DIR__ . '/includes/trait-admin-reports.php';
 require_once __DIR__ . '/includes/trait-page-integration.php';
+require_once __DIR__ . '/includes/trait-element-mapping.php';
+require_once __DIR__ . '/includes/trait-diagnostics.php';
 require_once __DIR__ . '/includes/trait-preview.php';
 require_once __DIR__ . '/includes/trait-activity.php';
 
@@ -32,6 +34,8 @@ final class A11yEngine_WordPress {
 	use A11yEngine_Admin_Overview;
 	use A11yEngine_Admin_Reports;
 	use A11yEngine_Page_Integration;
+	use A11yEngine_Element_Mapping;
+	use A11yEngine_Diagnostics;
 	use A11yEngine_Preview;
 	use A11yEngine_Activity;
 
@@ -62,6 +66,8 @@ final class A11yEngine_WordPress {
 		add_action( 'admin_footer', array( __CLASS__, 'render_column_data' ) );
 		add_action( 'add_meta_boxes', array( __CLASS__, 'add_page_box' ), 10, 2 );
 		add_action( 'template_redirect', array( __CLASS__, 'prepare_preview' ) );
+		add_action( 'enqueue_block_editor_assets', array( __CLASS__, 'enqueue_block_selector' ) );
+		add_action( 'elementor/editor/after_enqueue_scripts', array( __CLASS__, 'enqueue_elementor_selector' ) );
 	}
 
 	public static function init_updates() {

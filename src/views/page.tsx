@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ClusterList, ContentList, Insight, PriorityList } from '@/components/insights';
-import { Issues, Message, ResultStatus, Section, formatDate } from '@/components/view-parts';
+import { Issues, Message, MismatchWarning, ResultStatus, Section, formatDate } from '@/components/view-parts';
 import type { PageData, ColumnData } from '@/types';
 
 function Rescan({ rescan, postId }: { rescan: NonNullable<PageData['rescan']>; postId: number }) {
@@ -38,6 +38,7 @@ export function Page({ data }: { data: PageData }) {
     return <div className="a11ye-content py-4"><Section title="Page accessibility" description="Results reported for this page's exact URL. Scan coverage is unknown." level={3}>
         {!data.published ? <p>No public permalink; coverage unknown.</p> : !data.result ? <p>Connect a11yengine and select a property to see issues for this page.</p> : <>
             <ResultStatus result={data.result} />
+            <MismatchWarning mismatch={data.urlMismatch} />
             {freshness?.active && <Message>A scan covering this page is queued or running. These results are from before it.</Message>}
             {freshness?.edited && <Message>Edited since the last scan; results may be outdated.</Message>}
             {freshness && <p className="text-sm">{freshness.lastScanAt ? `Last completed scan of this site or page: ${formatDate(freshness.lastScanAt)}.` : 'No completed scan of this site or page appears in recent history.'}</p>}

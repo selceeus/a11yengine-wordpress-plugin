@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Message } from '@/components/view-parts';
+import { locate, type Location } from '@/lib/locate';
 import type { PreviewData } from '@/types';
 
 export function Preview({ data, host }: { data: PreviewData; host: HTMLElement }) {
     const heading = useRef<HTMLHeadingElement>(null);
     const target = useRef<Element | null>(null);
     const [status, setStatus] = useState('');
+    const [sources, setSources] = useState<Record<number, Location>>({});
     const [collapsed, setCollapsed] = useState(false);
     const [position, setPosition] = useState<'bottom' | 'top'>('bottom');
     useEffect(() => {
@@ -38,16 +40,20 @@ export function Preview({ data, host }: { data: PreviewData; host: HTMLElement }
             announce('This selector is not supported by the browser. Review the finding details instead.');
             return;
         }
-        if (matches.length !== 1 || matches[0].closest('[data-a11ye-view]') || matches[0].getClientRects().length === 0) {
-            announce('A unique visible location could not be found. The page or required state may have changed.');
+        const match = matches.length === 1 && !matches[0].closest('[data-a11ye-view]') ? matches[0] : null;
+        const location = match && data.elements ? locate(match, data.elements) : null;
+        const source = location ? `Source: ${location.text}.` : 'The source was not identified as a block, module or widget. It may be classic editor content, the theme, a header or footer, or a template.';
+        if (match) setSources(current => ({ ...current, [id]: location ?? { text: source, url: null, action: '' } }));
+        if (!match || match.getClientRects().length === 0) {
+            announce(`A unique visible location could not be found. The page or required state may have changed.${match ? ` ${source}` : ''}`);
             return;
         }
-        target.current = matches[0];
+        target.current = match;
         target.current.classList.add('a11ye-highlighted-element');
         target.current.scrollIntoView({ block: 'center', behavior: 'instant' });
         const rect = target.current.getBoundingClientRect();
         setPosition(rect.top > window.innerHeight / 2 ? 'top' : 'bottom');
-        announce(`A possible location for finding ${id} is highlighted. Verify that it is the correct element.`);
+        announce(`A possible location for finding ${id} is highlighted. Verify that it is the correct element. ${source}`);
     }
     const preview = data.preview;
     return <aside className="a11ye-content a11ye-preview space-y-4" aria-labelledby="a11ye-preview-heading" style={{ ...(position === 'top' ? { top: '1rem', bottom: 'auto' } : {}), maxHeight: '45vh' }}>
@@ -64,6 +70,7 @@ export function Preview({ data, host }: { data: PreviewData; host: HTMLElement }
                 <ol className="list-inside list-decimal space-y-4">{preview.data.map(finding => <li key={finding.id} className="space-y-2 border-t pt-3">
                     <p className="text-sm">{finding.message || 'No additional finding details are available.'}</p>
                     {finding.element_identifier ? <><p className="text-sm">Selector: <code className="break-all">{finding.element_identifier}</code></p>{!preview.scan?.is_journey && <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={() => highlight(finding.element_identifier!, finding.id)}>Highlight possible location for finding {finding.id}</Button>}</> : <p>No element location is available for this finding.</p>}
+                    {sources[finding.id] && <p className="text-sm">{sources[finding.id].url || sources[finding.id].action ? `Where to edit: ${sources[finding.id].text}` : sources[finding.id].text} {sources[finding.id].url && <a className="inline-block min-h-6" href={sources[finding.id].url!}>{sources[finding.id].action}<span className="sr-only"> for finding {finding.id}</span></a>}</p>}
                 </li>)}</ol>
             </>)}
         </div>

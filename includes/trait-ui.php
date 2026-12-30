@@ -54,6 +54,7 @@ trait A11yEngine_Ui {
 	private static function ui_issues( $issues, $post_id = 0 ) {
 		return array_values( array_map( static function ( $issue ) use ( $post_id ) {
 			$issue['previewUrl'] = null;
+			$issue['appUrl'] = ctype_digit( (string) $issue['id'] ) ? self::app_url( '/issues/' . $issue['id'] ) : null;
 			if ( $post_id && ctype_digit( (string) $issue['id'] ) && (int) $issue['id'] > 0 ) {
 				$issue['previewUrl'] = add_query_arg(
 					array(

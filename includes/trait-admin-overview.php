@@ -69,12 +69,13 @@ trait A11yEngine_Admin_Overview {
 			),
 			'siteUrl' => home_url( '/' ),
 			'links' => self::screen_links(),
+			'appUrl' => self::app_url(),
 			'notice' => $notice,
 		);
 	}
 
 	private static function overview_data( $notice = null ) {
-		$data = array( 'risk' => null, 'scans' => null, 'priorities' => null, 'clusters' => null, 'content' => null );
+		$data = array( 'risk' => null, 'scans' => null, 'priorities' => null, 'clusters' => null, 'content' => null, 'urlMismatch' => null );
 		if ( self::property_selected() ) {
 			$data['risk'] = self::ui_result( self::read( 'risk-summary' ) );
 			// Skip the remaining requests when the app cannot be reached at all.
@@ -83,6 +84,7 @@ trait A11yEngine_Admin_Overview {
 				$data['priorities'] = self::ui_result( self::linked_report( 'risk-priorities' ) );
 				$data['clusters'] = self::ui_result( self::linked_report( 'issue-clusters' ) );
 				$data['content'] = self::ui_result( self::linked_report( 'content-audit' ) );
+				$data['urlMismatch'] = self::url_mismatch();
 			}
 		}
 		return array_merge( self::form_data( 'overview', $notice ), $data );
@@ -90,8 +92,10 @@ trait A11yEngine_Admin_Overview {
 
 	private static function settings_data( $notice = null ) {
 		$c = self::connection();
+		$properties = ! empty( $c['origin'] ) && ! empty( $c['key'] ) ? self::ui_result( self::read( 'properties' ) ) : null;
 		return array_merge( self::form_data( 'settings', $notice ), array(
-			'properties' => ! empty( $c['origin'] ) && ! empty( $c['key'] ) ? self::ui_result( self::read( 'properties' ) ) : null,
+			'properties' => $properties,
+			'diagnostics' => self::diagnostics( $properties ),
 		) );
 	}
 }

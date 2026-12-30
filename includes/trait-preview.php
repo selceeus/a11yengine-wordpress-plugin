@@ -36,6 +36,7 @@ trait A11yEngine_Preview {
 				self::$preview = new WP_Error( 'page_mismatch', 'The issue does not match this page. Refresh the issue list and try again.' );
 			}
 		}
+		self::annotate_blocks( $post_id );
 		add_action( 'wp_footer', array( __CLASS__, 'render_preview' ), 5 );
 		wp_enqueue_style( 'a11yengine-preview', plugin_dir_url( A11YENGINE_WORDPRESS_FILE ) . 'css/preview.css', array(), '1.0.0' );
 		self::enqueue_ui();
@@ -53,6 +54,7 @@ trait A11yEngine_Preview {
 			'editorUrl' => $editor_url,
 			'error' => is_wp_error( self::$preview ) ? self::$preview->get_error_message() : null,
 			'preview' => is_wp_error( self::$preview ) ? null : self::$preview,
+			'elements' => self::element_context( $post_id ),
 		), 'a11ye-preview' );
 	}
 }

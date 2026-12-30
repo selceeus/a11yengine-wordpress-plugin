@@ -1,3 +1,4 @@
+import { owners } from '@/components/insights';
 import { Badge } from '@/components/ui/badge';
 import { Disclosure, Facts, Issues, Report, ScreenHeader, Section } from '@/components/view-parts';
 import type { ClustersData } from '@/types';
@@ -14,6 +15,7 @@ export function Clusters({ data }: { data: ClustersData }) {
                     {item.wcag_criteria.map(criterion => <Badge key={criterion} variant="outline">WCAG {criterion}</Badge>)}
                 </div>
                 <Facts facts={[
+                    ['Suggested owner', item.owner ? owners[item.owner] : null],
                     ['Suspected component', item.suspected_component],
                     ['Active issues', item.active_issue_count],
                     ['Pages affected', item.active_page_count],

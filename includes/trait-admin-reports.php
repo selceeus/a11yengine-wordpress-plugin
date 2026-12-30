@@ -112,13 +112,17 @@ trait A11yEngine_Admin_Reports {
 		if ( is_wp_error( $result ) || empty( $result['data']['report'] ) ) {
 			return $result;
 		}
+		$name = explode( '?', $resource )[0];
+		$report_id = isset( $result['data']['report']['id'] ) ? (string) $result['data']['report']['id'] : '';
+		$app_paths = array( 'issue-clusters' => '/issue-clusters/', 'risk-priorities' => '/risk-advisory/', 'content-audit' => '/content-audit/' );
+		$result['data']['report']['appUrl'] = ctype_digit( $report_id ) ? self::app_url( $app_paths[ $name ] . $report_id ) : null;
 		foreach ( $result['data']['report']['items'] as &$item ) {
-			if ( $resource === 'issue-clusters' ) {
+			if ( $name === 'issue-clusters' ) {
 				$item['issues'] = array_map( array( __CLASS__, 'link_issue' ), $item['issues'] );
 				continue;
 			}
 			$item['issue'] = $item['issue'] === null ? null : self::link_issue( $item['issue'] );
-			if ( $resource === 'risk-priorities' ) {
+			if ( $name === 'risk-priorities' ) {
 				$item['pages'] = array_map( array( __CLASS__, 'page_link' ), $item['pages'] );
 			} else {
 				$item['page'] = $item['page_url'] === null ? null : self::page_link( $item['page_url'] );

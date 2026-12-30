@@ -2,7 +2,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ActionForm, FormStatus, useAdminForms } from '@/components/admin-forms';
 import { ClusterList, ContentList, Insight, PriorityList } from '@/components/insights';
-import { Message, NotConfigured, ResultStatus, Section, formatDate, label } from '@/components/view-parts';
+import { Message, MismatchWarning, NotConfigured, ResultStatus, Section, formatDate, label } from '@/components/view-parts';
 import type { OverviewData, ScanItem } from '@/types';
 
 const severities = ['critical', 'high', 'medium', 'low'];
@@ -29,6 +29,7 @@ export function Overview({ data: initialData }: { data: OverviewData }) {
         </div>
         <FormStatus forms={forms} />
         {!selected && <NotConfigured settingsUrl={links.settings} />}
+        <MismatchWarning mismatch={forms.data.urlMismatch} />
         {scans && <Section title="Scan status"><ResultStatus result={scans} />{scans.data && <Freshness scans={scans.data.data} url={links.scans} />}</Section>}
         {risk && <Section title="Active issues by severity"><ResultStatus result={risk} />{risk.data && <>
             <dl className="grid grid-cols-2 gap-4 sm:grid-cols-5">{Object.entries(risk.data.issue_counts).filter(([name]) => [...severities, 'total'].includes(name)).map(([name, count]) => <div key={name} className="border p-3">
