@@ -85,8 +85,10 @@ trait A11yEngine_Api {
 		return untrailingslashit( $value );
 	}
 
-	private static function cache_key( $resource, $c ) {
-		return 'a11ye_' . md5( get_current_blog_id() . '|' . $c['origin'] . '|' . $c['key'] . '|' . ( isset( $c['property_id'] ) ? $c['property_id'] : '' ) . '|' . ( isset( $c['property_slug'] ) ? $c['property_slug'] : '' ) . '|' . $resource );
+	private static function cache_key( $resource, $c, $body = null ) {
+		// Filtered and batched reads have many keys, so Refresh invalidates them together.
+		$generation = in_array( $resource, array( 'properties', 'risk-summary' ), true ) ? '' : '|' . (int) get_option( self::GENERATION, 0 );
+		return 'a11ye_' . md5( get_current_blog_id() . '|' . $c['origin'] . '|' . $c['key'] . '|' . ( isset( $c['property_id'] ) ? $c['property_id'] : '' ) . '|' . ( isset( $c['property_slug'] ) ? $c['property_slug'] : '' ) . '|' . $resource . $generation . ( $body === null ? '' : '|' . wp_json_encode( $body ) ) );
 	}
 
 	private static function backoff_key( $c ) {
@@ -101,7 +103,10 @@ trait A11yEngine_Api {
 		return $root . '/' . rawurlencode( $c['property_slug'] ) . '/' . $resource;
 	}
 
-	private static function error_for_status( $status, $retry = '' ) {
+	private static function error_for_status( $status, $retry = '', $resource = '' ) {
+		if ( $status === 404 && preg_match( '~^(issue-list|page-counts|issue-clusters|risk-priorities|content-audit)\b~', $resource ) ) {
+			return new WP_Error( 'remote_http', 'This data is not available. Update the a11yengine app, then check the property selection.' );
+		}
 		switch ( $status ) {
 			case 401:
 				$message = 'Authentication failed. Check whether the API key is valid, expired, or revoked.';
@@ -124,7 +129,7 @@ trait A11yEngine_Api {
 		return new WP_Error( 'remote_http', $message );
 	}
 
-	private static function request( $resource, $method, $c ) {
+	private static function request( $resource, $method, $c, $body = null ) {
 		$args = array(
 			'method'      => $method,
 			'timeout'     => 15,
@@ -136,7 +141,7 @@ trait A11yEngine_Api {
 		);
 		if ( $method === 'POST' ) {
 			$args['headers']['Content-Type'] = 'application/json';
-			$args['body'] = '{}';
+			$args['body'] = $body === null ? '{}' : wp_json_encode( $body );
 		}
 		$url = $c['origin'] . self::endpoint( $resource, $c );
 		if ( self::local_development_origin( $c['origin'] ) ) {
@@ -157,22 +162,22 @@ trait A11yEngine_Api {
 			return new WP_Error( 'transport', 'Could not reach a11yengine. Check the connection and try again.' );
 		}
 		$status = wp_remote_retrieve_response_code( $response );
-		if ( ( $method === 'GET' && $status !== 200 ) || ( $method === 'POST' && $status !== 201 ) ) {
+		if ( $status !== ( $resource === 'scans' ? 201 : 200 ) ) {
 			$retry = wp_remote_retrieve_header( $response, 'retry-after' );
 			if ( $status === 429 ) {
 				$seconds = is_numeric( $retry ) ? (int) $retry : ( strtotime( (string) $retry ) - time() );
 				set_transient( self::backoff_key( $c ), true, max( 1, $seconds > 0 ? $seconds : 60 ) );
 			}
-			return self::error_for_status( $status, is_scalar( $retry ) ? (string) $retry : '' );
+			return self::error_for_status( $status, is_scalar( $retry ) ? (string) $retry : '', $resource );
 		}
-		$body = json_decode( wp_remote_retrieve_body( $response ), true );
-		if ( ! is_array( $body ) || ! self::valid_response( $resource, $body, $c ) ) {
+		$data = json_decode( wp_remote_retrieve_body( $response ), true );
+		if ( ! is_array( $data ) || ! self::valid_response( $resource, $data, $c, $body ) ) {
 			return new WP_Error( 'response', 'a11yengine returned an invalid or unexpected response.' );
 		}
-		return $body;
+		return $data;
 	}
 
-	private static function valid_response( $resource, $body, $c ) {
+	private static function valid_response( $resource, $body, $c, $sent = null ) {
 		if ( $resource === 'properties' ) {
 			if ( ! isset( $body['data'] ) || ! is_array( $body['data'] ) || ! isset( $body['generated_at'] ) || ! is_string( $body['generated_at'] ) ) {
 				return false;
@@ -222,22 +227,14 @@ trait A11yEngine_Api {
 			}
 			return true;
 		}
-		if ( $resource === 'issues' ) {
-			if ( ! isset( $body['data'] ) || ! is_array( $body['data'] ) || count( $body['data'] ) > 50 ) {
-				return false;
-			}
-			foreach ( $body['data'] as $issue ) {
-				if ( ! is_array( $issue ) || ! isset( $issue['id'], $issue['rule_key'], $issue['page_url'], $issue['severity'], $issue['status'] )
-					|| ! is_scalar( $issue['id'] ) || ! is_string( $issue['rule_key'] ) || ! is_string( $issue['page_url'] ) || ! is_string( $issue['severity'] ) || ! is_string( $issue['status'] ) ) {
-					return false;
-				}
-				foreach ( array( 'description', 'wcag_criteria', 'first_detected_at' ) as $field ) {
-					if ( isset( $issue[ $field ] ) && ! is_string( $issue[ $field ] ) ) {
-						return false;
-					}
-				}
-			}
-			return true;
+		if ( preg_match( '/^issue-list\?/', $resource ) ) {
+			return self::valid_issue_list( $body );
+		}
+		if ( $resource === 'page-counts' ) {
+			return self::valid_page_counts( $body, $sent['urls'] );
+		}
+		if ( in_array( $resource, array( 'issue-clusters', 'risk-priorities', 'content-audit' ), true ) ) {
+			return self::valid_report( $resource, $body );
 		}
 		if ( $resource === 'risk-summary' ) {
 			if ( ! array_key_exists( 'risk_score', $body ) || ( $body['risk_score'] !== null && ! is_numeric( $body['risk_score'] ) )
@@ -256,16 +253,18 @@ trait A11yEngine_Api {
 	}
 
 	/** Return data with its fetch time and any refresh error; never cache failures as data. */
-	public static function read( $resource, $force = false ) {
+	public static function read( $resource, $force = false, $body = null ) {
 		static $results = array();
-		if ( ! in_array( $resource, array( 'properties', 'issues', 'risk-summary' ), true ) ) {
+		if ( ! in_array( $resource, array( 'properties', 'risk-summary', 'issue-clusters', 'risk-priorities', 'content-audit' ), true )
+			&& ! preg_match( '/^issue-list\?[A-Za-z0-9_.~%&=-]*$/D', $resource )
+			&& ! ( $resource === 'page-counts' && ! empty( $body['urls'] ) ) ) {
 			return new WP_Error( 'resource', 'Unsupported resource.' );
 		}
 		$c = self::configured( $resource !== 'properties' );
 		if ( is_wp_error( $c ) ) {
 			return $c;
 		}
-		$key = self::cache_key( $resource, $c );
+		$key = self::cache_key( $resource, $c, $body );
 		if ( ! $force && isset( $results[ $key ] ) ) {
 			return $results[ $key ];
 		}
@@ -276,7 +275,7 @@ trait A11yEngine_Api {
 		if ( get_transient( self::backoff_key( $c ) ) ) {
 			$result = new WP_Error( 'backoff', 'Requests are temporarily paused after rate limiting. Try again later.' );
 		} else {
-			$result = self::request( $resource, 'GET', $c );
+			$result = self::request( $resource, $body === null ? 'GET' : 'POST', $c, $body );
 		}
 		if ( is_wp_error( $result ) ) {
 			if ( is_array( $cached ) && isset( $cached['data'], $cached['fetched_at'] ) ) {

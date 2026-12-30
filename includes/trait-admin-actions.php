@@ -3,7 +3,10 @@
 defined( 'ABSPATH' ) || exit;
 
 trait A11yEngine_Admin_Actions {
+	private static $screen = 'overview';
+
 	private static function authorize( $nonce ) {
+		self::$screen = in_array( $nonce, array( 'a11yengine_connection', 'a11yengine_property' ), true ) ? 'settings' : 'overview';
 		if ( ! current_user_can( 'manage_options' ) ) {
 			if ( wp_doing_ajax() ) {
 				wp_send_json_error( array( 'message' => 'You are not allowed to perform this action.' ), 403 );
@@ -21,13 +24,14 @@ trait A11yEngine_Admin_Actions {
 
 	private static function notice_and_redirect( $message, $error = false ) {
 		if ( wp_doing_ajax() ) {
+			$notice = array( 'message' => $message, 'error' => $error );
 			wp_send_json( array(
 				'success' => ! $error,
-				'data' => self::overview_data( array( 'message' => $message, 'error' => $error ) ),
+				'data' => self::$screen === 'settings' ? self::settings_data( $notice ) : self::overview_data( $notice ),
 			), $error ? 400 : 200 );
 		}
 		set_transient( 'a11ye_notice_' . get_current_user_id(), array( 'message' => $message, 'error' => $error ), 60 );
-		wp_safe_redirect( admin_url( 'admin.php?page=a11yengine' ) );
+		wp_safe_redirect( self::screen_url( self::$screen ) );
 		exit;
 	}
 
@@ -78,8 +82,9 @@ trait A11yEngine_Admin_Actions {
 
 	public static function refresh() {
 		self::authorize( 'a11yengine_refresh' );
+		update_option( self::GENERATION, (int) get_option( self::GENERATION, 0 ) + 1, false );
 		$errors = array();
-		foreach ( array( 'properties', 'issues', 'risk-summary' ) as $resource ) {
+		foreach ( array( 'properties', 'risk-summary' ) as $resource ) {
 			$result = self::read( $resource, true );
 			if ( is_wp_error( $result ) ) {
 				$errors[] = $resource . ': ' . $result->get_error_message();

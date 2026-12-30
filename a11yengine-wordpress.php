@@ -12,24 +12,29 @@ defined( 'ABSPATH' ) || exit;
 
 define( 'A11YENGINE_WORDPRESS_FILE', __FILE__ );
 
+require_once __DIR__ . '/includes/trait-report-validation.php';
 require_once __DIR__ . '/includes/trait-api.php';
 require_once __DIR__ . '/includes/trait-ui.php';
 require_once __DIR__ . '/includes/trait-url-matching.php';
 require_once __DIR__ . '/includes/trait-admin-actions.php';
 require_once __DIR__ . '/includes/trait-admin-overview.php';
+require_once __DIR__ . '/includes/trait-admin-reports.php';
 require_once __DIR__ . '/includes/trait-page-integration.php';
 require_once __DIR__ . '/includes/trait-preview.php';
 
 final class A11yEngine_WordPress {
+	use A11yEngine_Report_Validation;
 	use A11yEngine_Api;
 	use A11yEngine_Ui;
 	use A11yEngine_Url_Matching;
 	use A11yEngine_Admin_Actions;
 	use A11yEngine_Admin_Overview;
+	use A11yEngine_Admin_Reports;
 	use A11yEngine_Page_Integration;
 	use A11yEngine_Preview;
 
 	const OPTION = 'a11yengine_connection';
+	const GENERATION = 'a11yengine_generation';
 	const CACHE_TTL = 300;
 	const STALE_TTL = 86400;
 
@@ -49,6 +54,7 @@ final class A11yEngine_WordPress {
 		add_action( 'wp_ajax_a11yengine_scan', array( __CLASS__, 'scan' ) );
 		add_filter( 'manage_pages_columns', array( __CLASS__, 'page_columns' ) );
 		add_action( 'manage_pages_custom_column', array( __CLASS__, 'page_column' ), 10, 2 );
+		add_action( 'admin_footer', array( __CLASS__, 'render_column_data' ) );
 		add_action( 'add_meta_boxes_page', array( __CLASS__, 'add_page_box' ) );
 		add_action( 'template_redirect', array( __CLASS__, 'prepare_preview' ) );
 	}

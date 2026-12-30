@@ -17,16 +17,6 @@ trait A11yEngine_Url_Matching {
 		return $scheme . '://' . strtolower( $p['host'] ) . ':' . $port . ( isset( $p['path'] ) && $p['path'] !== '' ? $p['path'] : '/' ) . ( isset( $p['query'] ) ? '?' . $p['query'] : '' );
 	}
 
-	public static function issues_for_url( $issues, $url ) {
-		$target = self::url_key( $url );
-		if ( $target === false ) {
-			return array();
-		}
-		return array_values( array_filter( $issues, function ( $issue ) use ( $target ) {
-			return self::url_key( $issue['page_url'] ) === $target;
-		} ) );
-	}
-
 	private static function page_for_issue( $issue ) {
 		$id = url_to_postid( $issue['page_url'] );
 		if ( ! $id || get_post_type( $id ) !== 'page' || get_post_status( $id ) !== 'publish' ) {

@@ -13,40 +13,43 @@ trait A11yEngine_Admin_Overview {
 			array( __CLASS__, 'overview' ),
 			plugin_dir_url( A11YENGINE_WORDPRESS_FILE ) . 'favicon.svg'
 		);
+		$callbacks = array(
+			'overview' => 'overview',
+			'issues' => 'issues_screen',
+			'clusters' => 'clusters_screen',
+			'priorities' => 'priorities_screen',
+			'content' => 'content_screen',
+			'settings' => 'settings_screen',
+		);
+		foreach ( self::screens() as $screen => $item ) {
+			add_submenu_page( 'a11yengine', $item[1], $item[1], 'manage_options', $item[0], array( __CLASS__, $callbacks[ $screen ] ) );
+		}
+	}
+
+	private static function take_notice() {
+		$notice = get_transient( 'a11ye_notice_' . get_current_user_id() );
+		delete_transient( 'a11ye_notice_' . get_current_user_id() );
+		return is_array( $notice ) ? $notice : null;
 	}
 
 	public static function overview() {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			wp_die( esc_html__( 'You are not allowed to access this page.', 'a11yengine-wordpress' ) );
 		}
-		$notice = get_transient( 'a11ye_notice_' . get_current_user_id() );
-		delete_transient( 'a11ye_notice_' . get_current_user_id() );
-		echo '<div class="wrap">';
-		self::render_ui( 'overview', self::overview_data( is_array( $notice ) ? $notice : null ), 'a11ye-overview' );
-		echo '</div>';
+		self::render_screen( 'overview', self::overview_data( self::take_notice() ) );
 	}
 
-	private static function overview_data( $notice = null ) {
-		$c = self::connection();
-		$properties = null;
-		$risk = null;
-		$issues = null;
-		if ( ! empty( $c['origin'] ) && ! empty( $c['key'] ) ) {
-			$properties = self::ui_result( self::read( 'properties' ) );
-			if ( ! empty( $c['property_slug'] ) && ! empty( $c['property_id'] ) ) {
-				$risk = self::ui_result( self::read( 'risk-summary' ) );
-				$issues = self::ui_result( self::read( 'issues' ) );
-				if ( $issues['data'] !== null ) {
-					$unmatched = array_filter( $issues['data']['data'], static function ( $issue ) {
-						return ! self::page_for_issue( $issue );
-					} );
-					$issues['data']['priorityCount'] = count( $issues['data']['data'] );
-					$issues['data']['data'] = self::ui_issues( $unmatched );
-				}
-			}
+	public static function settings_screen() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You are not allowed to access this page.', 'a11yengine-wordpress' ) );
 		}
+		self::render_screen( 'settings', self::settings_data( self::take_notice() ) );
+	}
+
+	private static function form_data( $view, $notice ) {
+		$c = self::connection();
 		return array(
-			'view' => 'overview',
+			'view' => $view,
 			'postUrl' => admin_url( 'admin-post.php' ),
 			'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 			'forms' => array(
@@ -62,10 +65,21 @@ trait A11yEngine_Admin_Overview {
 				'propertySlug' => isset( $c['property_slug'] ) ? $c['property_slug'] : '',
 			),
 			'siteUrl' => home_url( '/' ),
+			'links' => self::screen_links(),
 			'notice' => $notice,
-			'properties' => $properties,
-			'risk' => $risk,
-			'issues' => $issues,
 		);
+	}
+
+	private static function overview_data( $notice = null ) {
+		return array_merge( self::form_data( 'overview', $notice ), array(
+			'risk' => self::property_selected() ? self::ui_result( self::read( 'risk-summary' ) ) : null,
+		) );
+	}
+
+	private static function settings_data( $notice = null ) {
+		$c = self::connection();
+		return array_merge( self::form_data( 'settings', $notice ), array(
+			'properties' => ! empty( $c['origin'] ) && ! empty( $c['key'] ) ? self::ui_result( self::read( 'properties' ) ) : null,
+		) );
 	}
 }

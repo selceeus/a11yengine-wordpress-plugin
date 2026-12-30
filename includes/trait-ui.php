@@ -15,6 +15,12 @@ trait A11yEngine_Ui {
 	}
 
 	private static function render_ui( $view, $data, $id ) {
+		self::enqueue_ui();
+		echo '<div id="' . esc_attr( $id ) . '" data-a11ye-view="' . esc_attr( $view ) . '"><noscript><p>Enable JavaScript to use the Accessibility integration.</p></noscript></div>';
+		self::render_data( $view, $data, $id );
+	}
+
+	private static function render_data( $view, $data, $id ) {
 		$payload = wp_json_encode(
 			array_merge( $data, array( 'view' => $view ) ),
 			JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
@@ -22,8 +28,6 @@ trait A11yEngine_Ui {
 		if ( $payload === false ) {
 			wp_die( esc_html__( 'The accessibility view could not be loaded because its data could not be encoded.', 'a11yengine-wordpress' ) );
 		}
-		self::enqueue_ui();
-		echo '<div id="' . esc_attr( $id ) . '" data-a11ye-view="' . esc_attr( $view ) . '"><noscript><p>Enable JavaScript to use the Accessibility integration.</p></noscript></div>';
 		echo '<script type="application/json" id="' . esc_attr( $id . '-data' ) . '">' . $payload . '</script>';
 	}
 

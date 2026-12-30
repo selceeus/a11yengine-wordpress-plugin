@@ -81,6 +81,10 @@ function add_menu_page(...$args)
 {
     $GLOBALS['menu_pages'][] = $args;
 }
+function add_submenu_page(...$args)
+{
+    $GLOBALS['submenu_pages'][] = $args;
+}
 function add_filter(...$args)
 {
     $GLOBALS['hooks'][] = $args;
@@ -231,7 +235,7 @@ function esc_url($text)
 }
 function wp_unslash($text)
 {
-    return stripslashes($text);
+    return is_array($text) ? array_map('wp_unslash', $text) : stripslashes($text);
 }
 function sanitize_text_field($text)
 {
@@ -265,9 +269,9 @@ function get_permalink($id)
 {
     return $id === 42 ? 'https://wordpress.example/about/' : 'https://wordpress.example/contact/';
 }
-function get_edit_post_link($id)
+function get_edit_post_link($id, $context = 'display')
 {
-    return 'https://wordpress.example/wp-admin/post.php?post='.$id;
+    return 'https://wordpress.example/wp-admin/post.php?post='.$id.($context === 'raw' ? '&' : '&amp;').'action=edit';
 }
 function get_queried_object_id()
 {
@@ -361,7 +365,22 @@ function issue($url, $description = 'Example')
 }
 function payload($issues)
 {
-    return ['property' => ['id' => 7, 'slug' => 'example'], 'data' => $issues, 'generated_at' => '2026-11-14T16:00:00Z'];
+    return ['property' => ['id' => 7, 'slug' => 'example'], 'data' => $issues, 'meta' => ['page' => 1, 'per_page' => 50, 'total' => count($issues), 'last_page' => 1], 'generated_at' => '2026-11-14T16:00:00Z'];
+}
+function report_payload($report)
+{
+    return ['property' => ['id' => 7, 'slug' => 'example'], 'attempt' => ['status' => 'completed', 'requested_at' => null], 'report' => $report, 'generated_at' => 'now'];
+}
+function count_item($url, $high = 0)
+{
+    return ['url' => $url, 'counts' => ['total' => $high, 'critical' => 0, 'high' => $high, 'medium' => 0, 'low' => 0]];
+}
+function screen_html($callback)
+{
+    ob_start();
+    $callback();
+
+    return ob_get_clean();
 }
 function view_data($html, $id)
 {
@@ -370,7 +389,7 @@ function view_data($html, $id)
     return json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR);
 }
 
-foreach (['admin_menu', 'admin_post_a11yengine_connection', 'admin_post_a11yengine_property', 'admin_post_a11yengine_refresh', 'admin_post_a11yengine_scan', 'wp_ajax_a11yengine_connection', 'wp_ajax_a11yengine_property', 'wp_ajax_a11yengine_refresh', 'wp_ajax_a11yengine_scan', 'manage_pages_columns', 'manage_pages_custom_column', 'add_meta_boxes_page', 'template_redirect'] as $hook) {
+foreach (['admin_menu', 'admin_post_a11yengine_connection', 'admin_post_a11yengine_property', 'admin_post_a11yengine_refresh', 'admin_post_a11yengine_scan', 'wp_ajax_a11yengine_connection', 'wp_ajax_a11yengine_property', 'wp_ajax_a11yengine_refresh', 'wp_ajax_a11yengine_scan', 'manage_pages_columns', 'manage_pages_custom_column', 'admin_footer', 'add_meta_boxes_page', 'template_redirect'] as $hook) {
     expect((bool) array_filter($GLOBALS['hooks'], function ($registered) use ($hook) {
         return $registered[0] === $hook && is_callable($registered[1]);
     }), 'Plugin hook must be registered with a callable callback: '.$hook);
@@ -392,6 +411,10 @@ expect(count($GLOBALS['enqueued_styles']) === $styleCount, 'Users without the pl
 $menu = end($GLOBALS['menu_pages']);
 expect($menu[1] === 'A11yengine' && $menu[2] === 'manage_options' && $menu[3] === 'a11yengine' && is_callable($menu[4]), 'The branded menu must retain its capability, slug and overview callback.');
 expect($menu[5] === plugin_dir_url(A11YENGINE_WORDPRESS_FILE).'favicon.svg', 'The navigation icon must use the bundled favicon rather than a Dashicon.');
+expect(array_column($GLOBALS['submenu_pages'], 4) === ['a11yengine', 'a11yengine-issues', 'a11yengine-clusters', 'a11yengine-priorities', 'a11yengine-content', 'a11yengine-settings'], 'Each remediation view must be a submenu of the plugin.');
+foreach ($GLOBALS['submenu_pages'] as $page) {
+    expect($page[3] === 'manage_options' && is_callable($page[5]), 'Every submenu must require administrator permission.');
+}
 $favicon = dirname(A11YENGINE_WORDPRESS_FILE).'/favicon.svg';
 expect(is_file($favicon), 'The navigation favicon must be included in the plugin package.');
 $svg = new DOMDocument;
@@ -414,7 +437,10 @@ $issues = [
     issue('https://evil.example/about/'),
     issue('https://wordpress.example/About/'),
 ];
-expect(count(A11yEngine_WordPress::issues_for_url($issues, 'https://wordpress.example/about/')) === 2, 'Exact public permalinks must match, without equating hosts, path case or query variants.');
+$about = A11yEngine_WordPress::url_key('https://wordpress.example/about/');
+expect(count(array_filter($issues, function ($issue) use ($about) {
+    return A11yEngine_WordPress::url_key($issue['page_url']) === $about;
+})) === 2, 'Exact public permalinks must match, without equating hosts, path case or query variants.');
 expect(A11yEngine_WordPress::url_key('https://wordpress.example/about') !== A11yEngine_WordPress::url_key('https://wordpress.example/about/'), 'Trailing slashes must remain distinct.');
 expect(A11yEngine_WordPress::url_key('https://wordpress.example/%61bout/') !== A11yEngine_WordPress::url_key('https://wordpress.example/about/'), 'Encoded paths must remain distinct.');
 expect(A11yEngine_WordPress::url_key('https://user@wordpress.example/about/') === false, 'Credentials in URLs must be rejected.');
@@ -422,41 +448,73 @@ expect(is_wp_error(A11yEngine_WordPress::origin('http://api.example')), 'HTTP or
 expect(is_wp_error(A11yEngine_WordPress::origin('https://api.example/path')), 'Origin paths must be rejected.');
 
 $GLOBALS['responses'][] = response(200, payload($issues));
-$result = A11yEngine_WordPress::read('issues');
+$result = A11yEngine_WordPress::read('issue-list?per_page=50');
 expect(! is_wp_error($result) && count($result['data']['data']) === 5, 'Valid issues should be read.');
-expect($GLOBALS['requests'][0][0] === 'https://api.example/api/wordpress/properties/example/issues', 'Only documented issue endpoint should be used.');
+expect($GLOBALS['requests'][0][0] === 'https://api.example/api/wordpress/properties/example/issue-list?per_page=50', 'Only documented issue endpoint should be used.');
+expect(is_wp_error(A11yEngine_WordPress::read('issue-list?x=1/../scans')) && is_wp_error(A11yEngine_WordPress::read('scans')), 'Only allowlisted read resources may be requested.');
 expect($GLOBALS['requests'][0][1]['headers']['Authorization'] === 'Bearer secret' && $GLOBALS['requests'][0][1]['redirection'] === 0, 'Credentials must go only in the authorization header, without redirects.');
 expect(! isset($GLOBALS['requests'][0][1]['sslcertificates']), 'Public API requests must retain WordPress certificate trust even when a local CA file is configured.');
-A11yEngine_WordPress::read('issues');
+A11yEngine_WordPress::read('issue-list?per_page=50');
 expect(count($GLOBALS['requests']) === 1, 'Cached reads must not refetch per page.');
 
 $savedConnection = $GLOBALS['options'][A11yEngine_WordPress::OPTION];
 $GLOBALS['options'][A11yEngine_WordPress::OPTION]['key'] = 'overview-fixture-key';
-$GLOBALS['responses'][] = new WP_Error('timeout', 'Property request unavailable');
 $GLOBALS['responses'][] = new WP_Error('timeout', 'Risk request unavailable');
-$GLOBALS['responses'][] = response(200, payload($issues));
-ob_start();
-A11yEngine_WordPress::overview();
-$overview = ob_get_clean();
+$overview = screen_html(['A11yEngine_WordPress', 'overview']);
 $overviewData = view_data($overview, 'a11ye-overview');
 expect($overviewData['connection']['hasKey'] && strpos($overview, 'overview-fixture-key') === false, 'Configured overview must describe the stored key without revealing it.');
-expect($overviewData['issues']['data']['priorityCount'] === 5 && count($overviewData['issues']['data']['data']) === 3, 'Overview must preserve the fetched count while listing only unmatched URLs.');
+expect($overviewData['risk']['error'] !== null && $overviewData['links']['issues'] === admin_url('admin.php?page=a11yengine-issues'), 'Overview must surface summary errors and link to the remediation views.');
+$GLOBALS['responses'][] = new WP_Error('timeout', 'Property request unavailable');
+$settings = screen_html(['A11yEngine_WordPress', 'settings_screen']);
+expect(view_data($settings, 'a11ye-settings')['properties']['error'] !== null && strpos($settings, 'overview-fixture-key') === false, 'Settings must surface property errors without revealing the key.');
 foreach (['connection', 'property', 'refresh', 'scan'] as $action) {
     expect($overviewData['forms'][$action] === wp_create_nonce('a11yengine_'.$action), 'Every React overview action must retain its own WordPress nonce.');
 }
 $GLOBALS['options'][A11yEngine_WordPress::OPTION] = $savedConnection;
 
-ob_start();
-A11yEngine_WordPress::page_box((object) ['ID' => 42]);
-$html = ob_get_clean();
+$GLOBALS['responses'][] = response(200, payload([$issues[0], $issues[1]]));
+$html = screen_html(function () {
+    A11yEngine_WordPress::page_box((object) ['ID' => 42]);
+});
+expect(strpos(end($GLOBALS['requests'])[0], '/issue-list?per_page=50&page_url=https%3A%2F%2Fwordpress.example%2Fabout%2F') !== false, 'The editor box must ask the server for this permalink only.');
 expect(strpos($html, '<script>alert') === false && strpos($html, '\\u003Cscript\\u003E') !== false, 'Remote HTML must be safely encoded.');
 $pageData = view_data($html, 'a11ye-page-42');
-expect(count($pageData['result']['data']['data']) === 2 && $pageData['published'] && strpos($html, 'secret') === false, 'Page details must send only matched priority issues without the API key.');
+expect(count($pageData['result']['data']['data']) === 2 && $pageData['published'] && strpos($html, 'secret') === false, 'Page details must send the page issues without the API key.');
 expect(strpos($html, 'a11ye_issue=101') !== false && strpos($html, 'a11ye_nonce=') !== false, 'Page issues must offer a nonce-protected preview link.');
-ob_start();
-A11yEngine_WordPress::page_column('a11yengine', 43);
-$html = ob_get_clean();
-expect(strpos($html, 'No issues in the fetched top-50 list; coverage unknown') !== false && stripos($html, 'passed') === false, 'An unmatched page must not be reported as passed.');
+$before = count($GLOBALS['requests']);
+$hosts = screen_html(function () {
+    A11yEngine_WordPress::page_column('a11yengine', 42);
+    A11yEngine_WordPress::page_column('a11yengine', 43);
+});
+expect(count($GLOBALS['requests']) === $before && strpos($hosts, 'id="a11ye-column-43"') !== false, 'Column rows must wait for one batched count request.');
+$GLOBALS['responses'][] = response(200, ['property' => ['id' => 7, 'slug' => 'example'], 'data' => [count_item('https://wordpress.example/about/', 2), count_item('https://wordpress.example/contact/')], 'generated_at' => 'now']);
+$html = screen_html(['A11yEngine_WordPress', 'render_column_data']);
+$last = end($GLOBALS['requests']);
+expect(count($GLOBALS['requests']) === $before + 1 && $last[1]['method'] === 'POST' && json_decode($last[1]['body'], true)['urls'] === ['https://wordpress.example/about/', 'https://wordpress.example/contact/'], 'All rows must share one permalink count request.');
+$matched = view_data($html, 'a11ye-column-42');
+expect($matched['total'] === 2 && strpos($matched['message'], '2 active issues: 2 high') !== false && $matched['editorUrl'] === get_edit_post_link(42, 'raw').'#a11yengine-page', 'Matched pages must show counts and an unencoded editor link.');
+$unmatched = view_data($html, 'a11ye-column-43');
+expect($unmatched['total'] === 0 && strpos($unmatched['message'], 'coverage unknown') !== false && stripos($html, 'passed') === false, 'An unmatched page must not be reported as passed.');
+
+$link = ['id' => 101, 'rule_key' => 'image-alt', 'page_url' => 'https://wordpress.example/about/', 'severity' => 'high', 'status' => 'open'];
+$priority = ['rank' => 1, 'title' => 'Add names', 'rule_key' => null, 'severity' => null, 'effort' => null, 'quick_win' => true, 'user_impact' => null, 'compliance_importance' => null, 'rationale' => null, 'issue' => $link, 'active_page_count' => 2, 'pages' => ['https://wordpress.example/about/', 'https://evil.example/about/']];
+$GLOBALS['responses'][] = response(200, report_payload(['generated_at' => null, 'issues_analyzed' => 1, 'items' => [$priority], 'truncated' => false]));
+$priorities = view_data(screen_html(['A11yEngine_WordPress', 'priorities_screen']), 'a11ye-priorities')['result']['data']['report']['items'][0];
+expect($priorities['issue']['editUrl'] === $matched['editorUrl'] && $priorities['pages'][0]['editUrl'] === $matched['editorUrl'] && $priorities['pages'][1]['editUrl'] === null, 'Only exact WordPress URLs may receive editor links.');
+unset($priority['quick_win']);
+$GLOBALS['responses'][] = response(200, report_payload(['generated_at' => null, 'issues_analyzed' => 1, 'items' => [$priority], 'truncated' => false]));
+expect(is_wp_error(A11yEngine_WordPress::read('risk-priorities', true)['error']), 'Malformed report items must be rejected.');
+$GLOBALS['responses'][] = response(200, report_payload(null));
+expect(view_data(screen_html(['A11yEngine_WordPress', 'clusters_screen']), 'a11ye-clusters')['result']['data']['report'] === null, 'A property without a report must not look like an empty report.');
+
+$_GET = ['a11ye_search' => 'alt text', 'severity' => 'high', 'status' => 'nope', 'paged' => '2'];
+$listed = payload([$issues[1]]);
+$listed['meta'] = ['page' => 2, 'per_page' => 20, 'total' => 45, 'last_page' => 3];
+$GLOBALS['responses'][] = response(200, $listed);
+$issuesData = view_data(screen_html(['A11yEngine_WordPress', 'issues_screen']), 'a11ye-issues');
+expect(strpos(end($GLOBALS['requests'])[0], '/issue-list?page=2&per_page=20&search=alt%20text&severity=high') !== false && strpos(end($GLOBALS['requests'])[0], 'status=') === false, 'Issue filters must be validated and sent to the server.');
+expect(strpos($issuesData['prevUrl'], 'paged=1') !== false && strpos($issuesData['nextUrl'], 'a11ye_search=alt%20text&severity=high&paged=3') !== false, 'Pagination links must preserve filters.');
+$_GET = [];
 
 $_GET = ['a11ye_issue' => '101', 'a11ye_nonce' => wp_create_nonce('a11yengine_preview_42_101')];
 $GLOBALS['allowed'] = false;
@@ -543,25 +601,25 @@ expect(strpos($preview, 'invalid or unexpected response') !== false && strpos($p
 $_GET = [];
 
 $GLOBALS['responses'][] = response(401, []);
-$stale = A11yEngine_WordPress::read('issues', true);
+$stale = A11yEngine_WordPress::read('issue-list?per_page=50', true);
 expect(! is_wp_error($stale) && is_wp_error($stale['error']) && count($stale['data']['data']) === 5, 'Authentication errors must retain and label stale cached data.');
 expect((bool) array_filter($GLOBALS['transients'], function ($value) {
     return is_array($value) && ! empty($value['refresh_failed']);
 }), 'A failed forced refresh must persist the stale marker across redirects.');
 $GLOBALS['responses'][] = response(200, '{bad json');
-$malformed = A11yEngine_WordPress::read('issues', true);
+$malformed = A11yEngine_WordPress::read('issue-list?per_page=50', true);
 expect(is_wp_error($malformed['error']), 'Invalid JSON must be an explicit error.');
 $GLOBALS['responses'][] = response(200, ['property' => 'invalid', 'data' => [], 'generated_at' => 'now']);
-$malformed = A11yEngine_WordPress::read('issues', true);
+$malformed = A11yEngine_WordPress::read('issue-list?per_page=50', true);
 expect(is_wp_error($malformed['error']), 'Invalid response shape must be an explicit error.');
 $GLOBALS['responses'][] = response(200, payload(array_fill(0, 51, issue('https://wordpress.example/about/'))));
-expect(is_wp_error(A11yEngine_WordPress::read('issues', true)['error']), 'A response exceeding the documented cap must be rejected.');
+expect(is_wp_error(A11yEngine_WordPress::read('issue-list?per_page=50', true)['error']), 'A response exceeding the documented cap must be rejected.');
 foreach ([403, 404, 500] as $status) {
     $GLOBALS['responses'][] = response($status, []);
-    expect(is_wp_error(A11yEngine_WordPress::read('issues', true)['error']), 'HTTP '.$status.' must be surfaced, not replaced with an empty list.');
+    expect(is_wp_error(A11yEngine_WordPress::read('issue-list?per_page=50', true)['error']), 'HTTP '.$status.' must be surfaced, not replaced with an empty list.');
 }
 $GLOBALS['responses'][] = new WP_Error('timeout', 'secret transport details');
-$timeout = A11yEngine_WordPress::read('issues', true);
+$timeout = A11yEngine_WordPress::read('issue-list?per_page=50', true);
 expect(is_wp_error($timeout['error']) && strpos($timeout['error']->get_error_message(), 'secret') === false, 'A timeout must be explicit without leaking transport details.');
 
 $GLOBALS['responses'][] = response(200, ['property' => ['id' => 7, 'slug' => 'example'], 'risk_score' => null, 'snapshot_date' => null, 'issue_counts' => ['critical' => 0, 'high' => 0, 'medium' => 0, 'low' => 0, 'total' => 0], 'generated_at' => 'now']);
@@ -570,7 +628,7 @@ expect($risk['data']['risk_score'] === null, 'A missing snapshot must not become
 $GLOBALS['responses'][] = response(429, [], ['retry-after' => '120']);
 A11yEngine_WordPress::read('risk-summary', true);
 $before = count($GLOBALS['requests']);
-$backoff = A11yEngine_WordPress::read('issues', true);
+$backoff = A11yEngine_WordPress::read('issue-list?per_page=50', true);
 expect(count($GLOBALS['requests']) === $before && is_wp_error($backoff['error']), '429 must back off across resources.');
 
 // Remove the simulated backoff before testing an explicitly requested scan.
@@ -626,8 +684,8 @@ $_POST = ['property_id' => '8'];
 redirected(['A11yEngine_WordPress', 'save_property']);
 expect(! notice()['error'] && $GLOBALS['options'][A11yEngine_WordPress::OPTION]['property_slug'] === 'another', 'Explicit selection must persist both the listed ID and slug.');
 $GLOBALS['responses'][] = response(404, []);
-$missing = A11yEngine_WordPress::read('issues');
-expect(is_wp_error($missing) && strpos($missing->get_error_message(), 'Property not found') !== false, 'A missing property without cache must not become an empty list.');
+$missing = A11yEngine_WordPress::read('issue-list?per_page=50');
+expect(is_wp_error($missing) && strpos($missing->get_error_message(), 'not available') !== false, 'A missing property without cache must not become an empty list.');
 
 foreach (['save_connection' => 'connection', 'save_property' => 'property', 'refresh' => 'refresh', 'scan' => 'scan'] as $method => $action) {
     $_POST = ['_wpnonce' => wp_create_nonce('a11yengine_'.$action)];
@@ -658,17 +716,16 @@ expect($saved->data['data']['ajaxUrl'] === admin_url('admin-ajax.php') && $saved
 
 $_POST = ['property_id' => '7', '_wpnonce' => wp_create_nonce('a11yengine_property')];
 $GLOBALS['responses'][] = response(200, ['data' => [['id' => 7, 'slug' => 'example', 'name' => 'Example', 'base_url' => 'https://wordpress.example/']], 'generated_at' => 'now']);
-$GLOBALS['responses'][] = response(200, ['property' => ['id' => 7, 'slug' => 'example'], 'risk_score' => 25, 'snapshot_date' => 'now', 'issue_counts' => ['critical' => 0, 'high' => 1, 'medium' => 0, 'low' => 0, 'total' => 1], 'generated_at' => 'now']);
-$GLOBALS['responses'][] = response(200, payload([issue('https://outside.example/unmatched')]));
 $selected = ajax_response(['A11yEngine_WordPress', 'save_property']);
-expect($selected->data['success'] && $selected->data['data']['connection']['propertyId'] === '7' && $selected->data['data']['risk']['data']['risk_score'] === 25, 'AJAX property selection must return newly loaded property details.');
+expect($selected->data['success'] && $selected->data['data']['view'] === 'settings' && $selected->data['data']['connection']['propertyId'] === '7', 'AJAX property selection must return updated Settings data.');
 
 $_POST = ['_wpnonce' => wp_create_nonce('a11yengine_refresh')];
+$generation = (int) get_option(A11yEngine_WordPress::GENERATION, 0);
 $GLOBALS['responses'][] = response(200, ['data' => [['id' => 7, 'slug' => 'example', 'name' => 'Example', 'base_url' => 'https://wordpress.example/']], 'generated_at' => 'now']);
-$GLOBALS['responses'][] = response(200, payload([]));
 $GLOBALS['responses'][] = response(200, ['property' => ['id' => 7, 'slug' => 'example'], 'risk_score' => 10, 'snapshot_date' => 'now', 'issue_counts' => ['critical' => 0, 'high' => 0, 'medium' => 0, 'low' => 0, 'total' => 0], 'generated_at' => 'now']);
 $refreshed = ajax_response(['A11yEngine_WordPress', 'refresh']);
-expect($refreshed->data['success'] && $refreshed->data['data']['risk']['data']['risk_score'] === 10 && $refreshed->data['data']['issues']['data']['data'] === [], 'AJAX refresh must return the fresh risk and issue data.');
+expect($refreshed->data['success'] && $refreshed->data['data']['view'] === 'overview' && $refreshed->data['data']['risk']['data']['risk_score'] === 10, 'AJAX refresh must return the fresh Overview data.');
+expect(get_option(A11yEngine_WordPress::GENERATION) === $generation + 1, 'Refresh must invalidate cached lists and reports.');
 
 $_POST = ['_wpnonce' => wp_create_nonce('a11yengine_scan')];
 $before = count($GLOBALS['requests']);
@@ -689,7 +746,7 @@ if (! defined('A11YENGINE_LOCAL_ORIGIN')) {
     expect(is_wp_error(A11yEngine_WordPress::origin($localOrigin)), 'Local origins must require an explicit configuration constant.');
     $GLOBALS['options'][A11yEngine_WordPress::OPTION] = ['origin' => $localOrigin, 'key' => 'local-test-key', 'property_id' => '7', 'property_slug' => 'example'];
     $before = count($GLOBALS['requests']);
-    expect(is_wp_error(A11yEngine_WordPress::read('issues', true)) && count($GLOBALS['requests']) === $before, 'Unconfigured local origins must never reach the HTTP client.');
+    expect(is_wp_error(A11yEngine_WordPress::read('issue-list?per_page=50', true)) && count($GLOBALS['requests']) === $before, 'Unconfigured local origins must never reach the HTTP client.');
     echo "All focused contract tests passed.\n";
     return;
 }
@@ -722,7 +779,7 @@ $GLOBALS['options'][A11yEngine_WordPress::OPTION] = [
 ];
 if (($argv[2] ?? '') === 'missing-local-ca') {
     $before = count($GLOBALS['requests']);
-    $invalidCertificate = A11yEngine_WordPress::read('issues', true);
+    $invalidCertificate = A11yEngine_WordPress::read('issue-list?per_page=50', true);
     expect(is_wp_error($invalidCertificate) && strpos($invalidCertificate->get_error_message(), 'local CA certificate') !== false && count($GLOBALS['requests']) === $before, 'An unreadable local certificate must fail explicitly before sending any request.');
     echo "All focused contract tests passed.\n";
     return;
@@ -732,11 +789,11 @@ $GLOBALS['during_request'] = function ($url) {
     expect(! wp_http_validate_url('http://other.local:8000/api/wordpress/properties'), 'Local HTTP exceptions must not apply to other hosts.');
 };
 $GLOBALS['responses'][] = response(200, payload([issue('https://wordpress.example/about/')]));
-$localResult = A11yEngine_WordPress::read('issues', true);
+$localResult = A11yEngine_WordPress::read('issue-list?per_page=50', true);
 unset($GLOBALS['during_request']);
 expect(! is_wp_error($localResult) && ! $localResult['error'], 'Approved local origin must complete safe API requests.');
 $last = end($GLOBALS['requests']);
-expect($last[0] === $localOrigin.'/api/wordpress/properties/example/issues', 'Local request must use the configured origin.');
+expect($last[0] === $localOrigin.'/api/wordpress/properties/example/issue-list?per_page=50', 'Local request must use the configured origin.');
 expect($last[1]['headers']['Authorization'] === 'Bearer local-test-key' && $last[1]['redirection'] === 0 && ! isset($last[1]['sslverify']), 'Local requests must keep redirects disabled and HTTPS verification enabled.');
 if (defined('A11YENGINE_LOCAL_CA_FILE') && ($argv[1] ?? 'http') === 'https') {
     expect($last[1]['sslcertificates'] === A11YENGINE_LOCAL_CA_FILE, 'Only approved local HTTPS requests must use the configured certificate trust file.');
@@ -758,10 +815,10 @@ unset($GLOBALS['during_request']);
 expect(empty($GLOBALS['filters']['http_request_host_is_external']) && empty($GLOBALS['filters']['http_allowed_safe_ports']), 'Local HTTP exceptions must be removed after request exceptions.');
 $GLOBALS['options'][A11yEngine_WordPress::OPTION]['origin'] = 'http://other.local:8000';
 $before = count($GLOBALS['requests']);
-expect(is_wp_error(A11yEngine_WordPress::read('issues', true)) && count($GLOBALS['requests']) === $before, 'An unapproved stored local origin must not reach the HTTP client.');
+expect(is_wp_error(A11yEngine_WordPress::read('issue-list?per_page=50', true)) && count($GLOBALS['requests']) === $before, 'An unapproved stored local origin must not reach the HTTP client.');
 $GLOBALS['options'][A11yEngine_WordPress::OPTION]['origin'] = $localOrigin;
 $GLOBALS['environment_type'] = 'production';
 $before = count($GLOBALS['requests']);
-expect(is_wp_error(A11yEngine_WordPress::read('issues', true)) && count($GLOBALS['requests']) === $before, 'Stored local settings must not bypass production protections.');
+expect(is_wp_error(A11yEngine_WordPress::read('issue-list?per_page=50', true)) && count($GLOBALS['requests']) === $before, 'Stored local settings must not bypass production protections.');
 
 echo "All focused contract tests passed.\n";
