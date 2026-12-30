@@ -227,7 +227,19 @@ function get_post_types($args)
 }
 function get_post_field($field, $id)
 {
-    return '2026-11-15 00:00:00';
+    return $GLOBALS[$field] ?? '2026-11-15 00:00:00';
+}
+function get_the_ID()
+{
+    return $GLOBALS['the_id'] ?? 42;
+}
+function parse_blocks($content)
+{
+    return json_decode($content, true);
+}
+function serialize_block($block)
+{
+    return json_encode([$block['blockName'], $block['innerHTML'], $block['innerBlocks']]);
 }
 function is_singular($types)
 {
@@ -557,6 +569,7 @@ $hosts = screen_html(function () {
 });
 expect(count($GLOBALS['requests']) === $before && strpos($hosts, 'id="a11ye-column-43"') !== false, 'Column rows must wait for one batched count request.');
 $GLOBALS['responses'][] = response(200, ['property' => ['id' => 7, 'slug' => 'example'], 'data' => [count_item('https://wordpress.example/about/', 2), count_item('https://wordpress.example/contact/')], 'generated_at' => 'now']);
+$GLOBALS['responses'][] = response(200, ['data' => [['id' => 7, 'name' => 'Example', 'slug' => 'example', 'base_url' => 'https://production.example'], ['id' => 8, 'name' => 'Another', 'slug' => 'another', 'base_url' => 'https://wordpress.example/']], 'generated_at' => 'now']);
 $html = screen_html(['A11yEngine_WordPress', 'render_column_data']);
 $counted = $GLOBALS['requests'][$before];
 expect($counted[1]['method'] === 'POST' && json_decode($counted[1]['body'], true)['urls'] === ['https://wordpress.example/about/', 'https://wordpress.example/contact/'], 'All rows must share one permalink count request.');
@@ -564,6 +577,7 @@ $matched = view_data($html, 'a11ye-column-42');
 expect($matched['total'] === 2 && strpos($matched['message'], '2 active issues: 2 high') !== false && strpos($matched['message'], 'Edited since the last scan') !== false && $matched['editorUrl'] === get_edit_post_link(42, 'raw').'#a11yengine-page', 'Matched pages must show counts, staleness and an unencoded editor link.');
 $unmatched = view_data($html, 'a11ye-column-43');
 expect($unmatched['total'] === 0 && strpos($unmatched['message'], 'coverage unknown') !== false && stripos($html, 'passed') === false, 'An unmatched page must not be reported as passed.');
+expect(strpos($unmatched['message'], 'property address differs') !== false, 'A property for another host must be explained rather than silently showing no issues.');
 
 $link = ['id' => 101, 'rule_key' => 'image-alt', 'page_url' => 'https://wordpress.example/about/', 'severity' => 'high', 'status' => 'open'];
 $priority = ['rank' => 1, 'title' => 'Add names', 'rule_key' => null, 'severity' => null, 'effort' => null, 'quick_win' => true, 'user_impact' => null, 'compliance_importance' => null, 'rationale' => null, 'issue' => $link, 'active_page_count' => 2, 'pages' => ['https://wordpress.example/about/', 'https://evil.example/about/']];
@@ -745,7 +759,6 @@ $_POST = ['origin' => 'https://other.example', 'api_key' => ''];
 redirected(['A11yEngine_WordPress', 'save_connection']);
 expect(notice()['error'] && $GLOBALS['options'][A11yEngine_WordPress::OPTION]['origin'] === 'https://api.example', 'Changing deployment must not silently forward the old key.');
 
-$GLOBALS['responses'][] = response(200, ['data' => [['id' => 8, 'slug' => 'another', 'name' => 'Another', 'base_url' => 'https://wordpress.example/']], 'generated_at' => 'now']);
 $_POST = ['property_id' => '999'];
 redirected(['A11yEngine_WordPress', 'save_property']);
 expect(notice()['error'] && $GLOBALS['options'][A11yEngine_WordPress::OPTION]['property_id'] === '7', 'An unlisted property cannot be selected.');
@@ -785,6 +798,7 @@ expect($saved->data['data']['ajaxUrl'] === admin_url('admin-ajax.php') && $saved
 
 $_POST = ['property_id' => '7', '_wpnonce' => wp_create_nonce('a11yengine_property')];
 $GLOBALS['responses'][] = response(200, ['data' => [['id' => 7, 'slug' => 'example', 'name' => 'Example', 'base_url' => 'https://wordpress.example/']], 'generated_at' => 'now']);
+$GLOBALS['responses'][] = response(200, payload([]));
 $selected = ajax_response(['A11yEngine_WordPress', 'save_property']);
 expect($selected->data['success'] && $selected->data['data']['view'] === 'settings' && $selected->data['data']['connection']['propertyId'] === '7', 'AJAX property selection must return updated Settings data.');
 
@@ -855,6 +869,42 @@ if (! defined('A11YENGINE_LOCAL_ORIGIN')) {
     echo "All focused contract tests passed.\n";
     return;
 }
+// Block paths match the editor: whitespace is skipped, inner blocks are nested, other posts and templates are ignored.
+$block = function ($name, $html = '<p>Text</p>', $inner = []) {
+    return ['blockName' => $name, 'innerHTML' => $html, 'innerBlocks' => $inner, 'attrs' => []];
+};
+$paragraph = $block('core/paragraph');
+$hero = $block('acf/hero', '<div></div>');
+$group = $block('core/group', '<div></div>', [$paragraph, $hero]);
+$GLOBALS['post_content'] = json_encode([$paragraph, $block(null, "\n\n"), $group]);
+A11yEngine_WordPress::start_block_marks('');
+$tagged = [A11yEngine_WordPress::tag_block($paragraph), A11yEngine_WordPress::tag_block($group), A11yEngine_WordPress::tag_block($paragraph), A11yEngine_WordPress::tag_block($hero)];
+expect(array_column($tagged, 'a11yePath') === ['0', '1', '1.0', '1.1'], 'Repeated and nested blocks must receive editor positions.');
+expect(A11yEngine_WordPress::mark_block('<div>Hero</div>', $tagged[3]) === '<!--a11ye-block:1.1--><div>Hero</div><!--/a11ye-block:1.1-->' && $tagged[3]['attrs'] === [], 'Rendered blocks are marked without changing their attributes.');
+$GLOBALS['the_id'] = 43;
+A11yEngine_WordPress::start_block_marks('');
+expect(! isset(A11yEngine_WordPress::tag_block($paragraph)['a11yePath']), 'Content of other posts must not be marked.');
+A11yEngine_WordPress::stop_block_marks('');
+A11yEngine_WordPress::stop_block_marks('');
+expect(! isset(A11yEngine_WordPress::tag_block($paragraph)['a11yePath']), 'Blocks outside the page content must not be marked.');
+unset($GLOBALS['post_content'], $GLOBALS['the_id']);
+
+$private = function ($method, $value) {
+    $reflection = new ReflectionMethod('A11yEngine_WordPress', $method);
+    $reflection->setAccessible(true);
+
+    return $reflection->invoke(null, $value);
+};
+expect($private('divi_labels', '[et_pb_section admin_label="Hero"][et_pb_row][et_pb_text admin_label="Intro"]Hi[/et_pb_text][et_pb_text]More[/et_pb_text][/et_pb_row][/et_pb_section]') === ['et_pb_section' => ['Hero'], 'et_pb_row' => [null], 'et_pb_text' => ['Intro', null]], 'Divi labels must follow module order.');
+
+$GLOBALS['options'][A11yEngine_WordPress::OPTION] = ['origin' => 'https://api.example', 'key' => 'diagnostics-key', 'property_id' => '7', 'property_slug' => 'example'];
+expect($private('app_url', '/issues/101') === 'https://api.example/issues/101', 'App links must use the configured origin.');
+$GLOBALS['responses'][] = response(200, ['data' => [['id' => 7, 'name' => 'Example', 'slug' => 'example', 'base_url' => 'https://production.example']], 'generated_at' => 'now']);
+$GLOBALS['responses'][] = response(200, payload([issue('https://production.example/about/'), issue('https://wordpress.example/about/')]));
+$diagnostics = view_data(screen_html(['A11yEngine_WordPress', 'settings_screen']), 'a11ye-settings')['diagnostics'];
+$checks = array_column($diagnostics['checks'], 'ok', 'label');
+expect($checks['Connection'] && ! $checks['Site address'] && ! $checks['Page matching'] && $diagnostics['unmatched'] === ['https://production.example/about/'], 'Diagnostics must explain unmatched URLs without rewriting hosts.');
+
 expect(A11yEngine_WordPress::origin($localOrigin.'/') === $localOrigin, 'The explicitly configured local origin must be accepted.');
 foreach ([
     'http://other.local:8000',
