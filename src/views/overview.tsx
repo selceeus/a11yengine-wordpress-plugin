@@ -121,10 +121,9 @@ export function Overview({ data: initialData }: { data: OverviewData }) {
             <ActionForm {...formProps} action="scan"><label className="flex items-start gap-3"><input className="mt-1 size-5 shrink-0" type="checkbox" name="confirm_scan" value="1" required /><span>I understand this queues a scan of the entire property using its default configuration.</span></label><Button type="submit" variant="outline" className="min-h-11">Queue property scan</Button></ActionForm>
             <Message>Scan requests are queued, not completed. Check a11yengine for progress before requesting another scan.</Message>
         </Section>}
-        {risk && <Section title="Property-wide risk"><ResultStatus result={risk} />{risk.data && <>
-            <p className="text-xl font-semibold">{risk.data.risk_score === null ? 'No risk snapshot' : `Risk score: ${risk.data.risk_score}`}</p><p className="text-sm">{risk.data.snapshot_date === null ? 'No snapshot date' : `Snapshot date: ${risk.data.snapshot_date}`}</p>
+        {risk && <Section title="Active issues by severity"><ResultStatus result={risk} />{risk.data && <>
             <dl className="grid grid-cols-2 gap-4 sm:grid-cols-5">{Object.entries(risk.data.issue_counts).filter(([name]) => ['critical', 'high', 'medium', 'low', 'total'].includes(name)).map(([name, count]) => <div key={name} className="border p-3"><dt className="text-sm capitalize text-muted-foreground">{name}</dt><dd className="text-xl font-semibold">{count}</dd></div>)}</dl>
-            <p className="text-sm text-muted-foreground">Counts are current when generated; the risk score is from the latest snapshot and may be from a different time.</p>
+            <p className="text-sm text-muted-foreground">Property-wide active issue counts are current when generated; they do not establish scan coverage or accessibility conformance.</p>
         </>}</Section>}
         {issues && <Section title="Priority issues" description={coverageWarning}><ResultStatus result={issues} />{issues.data && <><p className="text-sm">{issues.data.priorityCount ?? issues.data.data.length} issues in the fetched priority list.</p><h3 className="font-semibold">Unmatched URLs</h3><Issues issues={issues.data.data} /></>}</Section>}
     </div>;

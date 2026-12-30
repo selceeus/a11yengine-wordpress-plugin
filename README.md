@@ -43,7 +43,7 @@ Install this update-enabled plugin manually once on existing sites; older instal
 
 ## Using the integration
 
-The overview shows property-wide counts and the latest risk snapshot, if any. Counts and snapshots may represent different times. **Pages > All Pages** and the page editor show issues matched to a published page's public permalink. Matching normalizes host casing, default ports and fragments only; it preserves path case, encoding, query strings and trailing slashes. Other hosts, aliases, redirects, multilingual variants and non-page URLs are not automatically mapped; unmatched issues are shown on the overview. No page is certified as accessible or passed.
+The overview shows property-wide active issue counts by severity, with fetch and API generation times. Numeric risk scores and risk snapshot dates are not displayed. **Pages > All Pages** and the page editor show issues matched to a published page's public permalink. Matching normalizes host casing, default ports and fragments only; it preserves path case, encoding, query strings and trailing slashes. Other hosts, aliases, redirects, multilingual variants and non-page URLs are not automatically mapped; unmatched issues are shown on the overview. No page is certified as accessible or passed.
 
 The issues endpoint returns **at most 50 priority issues for the entire property**, not a complete list or page coverage. Empty or unmatched results do not prove a page was scanned or has no issues. Issue counts on pages refer only to this fetched list. The generated time is not a scan completion time.
 

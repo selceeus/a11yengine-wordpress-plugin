@@ -25,7 +25,7 @@ export type OverviewData = {
     siteUrl: string;
     notice: { message: string; error: boolean } | null;
     properties: ReadResult<{ data: { id: number; name: string; base_url: string }[]; generated_at: string }> | null;
-    risk: ReadResult<{ risk_score: number | null; snapshot_date: string | null; issue_counts: Record<string, number>; generated_at: string }> | null;
+    risk: ReadResult<{ issue_counts: Record<string, number>; generated_at: string }> | null;
     issues: ReadResult<IssueData> | null;
 };
 export type PageData = { view: 'page'; published: boolean; result: ReadResult<IssueData> | null };

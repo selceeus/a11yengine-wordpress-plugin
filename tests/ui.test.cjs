@@ -46,6 +46,29 @@ test('overview retains its branding without the example dashboard header', async
     }
 });
 
+for (const riskScore of [109425, null]) {
+    test(`overview shows severity counts without a risk score or snapshot (${riskScore})`, async () => {
+        const browser = await chromium.launch();
+        try {
+            const page = await browser.newPage();
+            await load(page, [['a11ye-overview', {
+                ...overview,
+                risk: result({ ...overview.risk.data, risk_score: riskScore, snapshot_date: riskScore === null ? null : '2026-12-29' }),
+            }]]);
+            const summary = page.locator('[data-slot="card"]').filter({ has: page.getByRole('heading', { name: 'Active issues by severity' }) });
+            await summary.waitFor();
+            assert.deepEqual(await summary.locator('dl > div').evaluateAll(items => Object.fromEntries(items.map(item => [
+                item.querySelector('dt').textContent.trim(),
+                item.querySelector('dd').textContent.trim(),
+            ]))), { high: '3', total: '3' });
+            assert.doesNotMatch(await page.locator('#a11ye-overview').evaluate(host => host.shadowRoot.textContent), /Risk score|risk snapshot|snapshot date|109425|2026-12-29/i);
+            assert.match(await summary.textContent(), /current when generated/);
+        } finally {
+            await browser.close();
+        }
+    });
+}
+
 test('shadcn views retain secure form contracts, escape remote text, and isolate styling', async () => {
     const browser = await chromium.launch();
     try {
@@ -73,7 +96,7 @@ test('shadcn views retain secure form contracts, escape remote text, and isolate
         assert.equal(await scan.evaluate(form => form.checkValidity()), false);
         await scan.getByRole('checkbox').check();
         assert.equal(await scan.evaluate(form => form.checkValidity()), true);
-        assert.equal(await page.getByText('No risk snapshot', { exact: true }).count(), 1);
+        assert.equal(await page.getByRole('heading', { name: 'Active issues by severity' }).count(), 1);
         assert.equal(await page.locator('#a11ye-overview').evaluate(host => {
             const root = host.shadowRoot;
             const box = root.querySelector('.a11ye-content');
@@ -114,7 +137,7 @@ test('overview actions update React state without navigation, block duplicate re
             ...overview,
             forms: { connection: 'next-connection', property: 'next-property', refresh: 'next-refresh', scan: 'next-scan' },
             notice: { message: 'Data refreshed.', error: false },
-            risk: result({ ...overview.risk.data, risk_score: 42 }),
+            risk: result({ ...overview.risk.data, risk_score: 42, issue_counts: { high: 4, total: 4 } }),
         };
         await page.route(overview.ajaxUrl, async route => {
             submitted.push(route.request().postData());
@@ -136,7 +159,9 @@ test('overview actions update React state without navigation, block duplicate re
         await page.locator('form').first().evaluate(form => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
         assert.equal(submitted.length, 1);
         release();
-        await page.getByText('Risk score: 42', { exact: true }).waitFor();
+        const summary = page.locator('[data-slot="card"]').filter({ has: page.getByRole('heading', { name: 'Active issues by severity' }) });
+        await summary.locator('dd').filter({ hasText: /^4$/ }).first().waitFor();
+        assert.equal(await page.getByText('Risk score: 42', { exact: true }).count(), 0);
         await page.getByRole('status').filter({ hasText: 'Data refreshed.' }).waitFor();
         assert.equal(await page.evaluate(() => document.querySelector('#a11ye-overview').shadowRoot.activeElement?.textContent), 'Data refreshed.');
         assert.equal(await page.evaluate(() => window.mountSentinel === document.querySelector('#a11ye-overview').shadowRoot.querySelector('form')), true);
