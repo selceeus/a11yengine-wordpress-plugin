@@ -55,7 +55,9 @@ The **a11yengine** menu contains:
 | Risk Priorities | The latest AI risk advisory in ranked order, with effort, impact and affected pages. Numeric risk scores are not displayed. |
 | Content Audit | The latest AI content audit by category, with suggested text to copy and reading metrics. |
 | Scans | The 20 most recent scans, **Queue property scan**, and **Generate** or **Regenerate** for each AI analysis. |
-| Settings | Connection and property selection. |
+| Settings | Connection, property selection and diagnostics. |
+
+Issues, reports and scans link to the matching a11yengine screen, where statuses are changed. The issue list shows whether the latest page rescan still detected each issue.
 
 Nothing on the site is changed automatically. Cluster, priority and content reports are historical snapshots, so check each report date. A previous report stays available until a new one completes. Reports show at most 50 entries and say when more exist. AI suggestions need human review before use.
 
@@ -66,6 +68,20 @@ Public post types that have an admin screen (except media) get an **Accessibilit
 Matching normalizes scheme and host casing, default ports and fragments only; it preserves path case, encoding, query strings and trailing slashes. Other hosts, aliases, redirects and multilingual variants are not automatically mapped, so a staging or local site will not match issues scanned on a production host. Zero matches do not prove a page was scanned or is accessible. The generated time is not a scan completion time.
 
 For a published page, choose **Preview locations** beside an issue to open an authenticated, non-cached view of findings from the latest completed scan in which that issue was detected. Select a finding to highlight a possible matching element. Check the finding details and scan date: selectors can become stale, and a matching element is not guaranteed to be the original one. Journey findings cannot be highlighted because their required page state may differ. The preview shows at most 100 findings and reports when more exist; it does not establish current scan coverage. Page and asset caches must respect logged-in requests and the `DONOTCACHEPAGE` constant.
+
+### Where to edit a finding
+
+When a highlighted element maps to a single location, the preview also names the editor element that produced it:
+
+| Builder | Identified by | Link |
+|---|---|---|
+| Gutenberg and ACF Blocks | Temporary HTML comments added only to the preview request. Block attributes and ACF block IDs are unchanged. | Block editor with the block selected (or **Edit page** when the block editor is off). |
+| Divi | Divi's module classes and `admin_label`. The label is shown only when the rendered and saved module counts agree. | Divi Visual Builder, or the Theme Builder for header, body and footer layouts. |
+| Elementor | Elementor's `data-id` attributes. | Elementor with the element selected. |
+
+Classic editor content, theme templates and widgets are not identified. Position is inferred from the current page, so verify it before editing. Links never change content.
+
+**Settings** shows a diagnostics list, and pages with no matched issues warn when the selected property's address differs from the site's. Hosts are never rewritten.
 
 Read responses are cached for five minutes. If a refresh fails, available cached data (retained for up to one day) is explicitly labeled stale with the error. A 429 pauses requests according to `Retry-After`, or for 60 seconds when no usable header is supplied. Cache identity includes the site, deployment, key and property. The **Refresh data** button requests fresh data.
 
