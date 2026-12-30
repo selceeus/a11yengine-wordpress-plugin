@@ -21,6 +21,8 @@ export function ResultStatus({ result }: { result: ReadResult<{ generated_at: st
     return <>{result.error && <Message error>{result.error}</Message>}{result.staleError && <Message error>Refresh failed: {result.staleError} Showing stale cached data.</Message>}{result.data && <p className="text-sm text-muted-foreground">Fetched: {result.fetchedAt === null ? 'Unknown' : new Date(result.fetchedAt * 1000).toLocaleString()} | API generated: {result.data.generated_at}</p>}</>;
 }
 
+export const formatDate = (value: string | null) => value ? new Date(value).toLocaleString() : 'Not available';
+
 export const label = (value: string | null | undefined) => value ? value.replace(/_/g, ' ').replace(/^./, first => first.toUpperCase()) : null;
 
 export function ScreenHeader({ title, children }: { title: string; children: ReactNode }) {
@@ -74,7 +76,7 @@ export function CopyButton({ text, what }: { text: string; what: string }) {
 }
 
 export function Report<T extends { items: unknown[] }>({ data, name, children }: {
-    data: { configured: boolean; links: { settings: string }; result: ReportData<T> | null };
+    data: { configured: boolean; links: { settings: string; scans: string }; result: ReportData<T> | null };
     name: string;
     children: (report: NonNullable<NonNullable<ReportData<T>['data']>['report']>) => ReactNode;
 }) {
@@ -83,9 +85,9 @@ export function Report<T extends { items: unknown[] }>({ data, name, children }:
     const generating = attempt?.status === 'pending' || attempt?.status === 'processing';
     return <>
         <ResultStatus result={data.result} />
-        {generating && <Message>A new {name} report is being generated in a11yengine.{report ? ' The previous report is shown below.' : ''}</Message>}
-        {attempt?.status === 'failed' && <Message error>The latest {name} generation failed. Try again in a11yengine.{report ? ' The previous report is shown below.' : ''}</Message>}
-        {data.result.data && !report && !generating && attempt?.status !== 'failed' && <Message>No {name} report has been generated yet. Generate one in a11yengine.</Message>}
+        {generating && <Message>A new {name} report is being generated.{report ? ' The previous report is shown below.' : ''}</Message>}
+        {attempt?.status === 'failed' && <Message error>The latest {name} generation failed. <a href={data.links.scans}>Try again from Scans</a>.{report ? ' The previous report is shown below.' : ''}</Message>}
+        {data.result.data && !report && !generating && attempt?.status !== 'failed' && <Message>No {name} report has been generated yet. <a href={data.links.scans}>Generate one from Scans</a>.</Message>}
         {report && <>
             {report.generated_at && <p className="text-sm">Report generated: <time dateTime={report.generated_at}>{new Date(report.generated_at).toLocaleString()}</time>. It may not reflect changes made since then.</p>}
             {report.truncated && <Message>Only the first {report.items.length} entries are shown. See a11yengine for the full report.</Message>}

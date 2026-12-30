@@ -10,8 +10,9 @@ import { IssuesScreen } from './views/issues';
 import { Clusters } from './views/clusters';
 import { Priorities } from './views/priorities';
 import { Content } from './views/content';
+import { Scans } from './views/scans';
 
-const views: Payload['view'][] = ['overview', 'settings', 'issues', 'clusters', 'priorities', 'content', 'page', 'column', 'preview'];
+const views: Payload['view'][] = ['overview', 'settings', 'scans', 'issues', 'clusters', 'priorities', 'content', 'page', 'column', 'preview'];
 
 class ViewBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
     state = { failed: false };
@@ -26,6 +27,7 @@ function View({ data, host }: { data: Payload; host: HTMLElement }) {
     switch (data.view) {
         case 'overview': return <Overview data={data} />;
         case 'settings': return <Settings data={data} />;
+        case 'scans': return <Scans data={data} />;
         case 'issues': return <IssuesScreen data={data} />;
         case 'clusters': return <Clusters data={data} />;
         case 'priorities': return <Priorities data={data} />;

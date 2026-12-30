@@ -16,22 +16,54 @@ export type ListedIssue = {
     previewUrl?: string | null;
     editUrl?: string | null;
 };
-export type Links = Record<'overview' | 'issues' | 'clusters' | 'priorities' | 'content' | 'settings', string>;
+export type Links = Record<'overview' | 'issues' | 'clusters' | 'priorities' | 'content' | 'scans' | 'settings', string>;
 
-export type FormAction = 'connection' | 'property' | 'refresh' | 'scan';
+export type FormAction = 'connection' | 'property' | 'refresh' | 'scan' | 'generate';
 export type FormViewData = {
-    view: 'overview' | 'settings';
+    view: 'overview' | 'settings' | 'scans';
     postUrl: string;
     ajaxUrl: string;
-    forms: Record<FormAction, string>;
+    forms: Record<FormAction | 'status', string>;
     connection: { origin: string; hasKey: boolean; propertyId: string; propertySlug: string };
     siteUrl: string;
     links: Links;
     notice: { message: string; error: boolean } | null;
 };
+export type ScanItem = {
+    id: number;
+    status: string;
+    active: boolean;
+    stalled: boolean;
+    scope: string;
+    target_url: string | null;
+    pages_scanned: number | null;
+    pages_discovered: number | null;
+    total_violations: number | null;
+    created_at: string;
+    started_at: string | null;
+    completed_at: string | null;
+};
+export type ScanHistory = ReadResult<{ data: ScanItem[]; generated_at: string }>;
 export type OverviewData = FormViewData & {
     view: 'overview';
     risk: ReadResult<{ issue_counts: Record<string, number>; generated_at: string }> | null;
+    scans: ScanHistory | null;
+    priorities: ReportData<PrioritiesReport> | null;
+    clusters: ReportData<ClustersReport> | null;
+    content: ReportData<ContentReport> | null;
+};
+export type ScanReportStatus = {
+    resource: string;
+    label: string;
+    attempt: { status: string; requested_at: string | null } | null;
+    generatedAt: string | null;
+    hasReport: boolean;
+    error: string | null;
+};
+export type ScansData = FormViewData & {
+    view: 'scans';
+    scans: ScanHistory | null;
+    reports: ScanReportStatus[];
 };
 export type SettingsData = FormViewData & {
     view: 'settings';
@@ -76,7 +108,8 @@ export type ClusterItem = {
     issues: ListedIssue[];
     issues_truncated: boolean;
 };
-export type ClustersData = ReportScreen<'clusters', { issues_analyzed: number; items: ClusterItem[] }>;
+export type ClustersReport = { issues_analyzed: number; items: ClusterItem[] };
+export type ClustersData = ReportScreen<'clusters', ClustersReport>;
 
 export type PageLink = { url: string; editUrl: string | null; postId: number };
 export type PriorityItem = {
@@ -93,7 +126,8 @@ export type PriorityItem = {
     active_page_count: number;
     pages: PageLink[];
 };
-export type PrioritiesData = ReportScreen<'priorities', { issues_analyzed: number; items: PriorityItem[] }>;
+export type PrioritiesReport = { issues_analyzed: number; items: PriorityItem[] };
+export type PrioritiesData = ReportScreen<'priorities', PrioritiesReport>;
 
 export type ContentItem = {
     page_url: string | null;
@@ -111,19 +145,26 @@ export type ContentItem = {
     issue: ListedIssue | null;
     page: PageLink | null;
 };
-export type ContentData = ReportScreen<'content', {
+export type ContentReport = {
     pages_analyzed: number;
     avg_reading_level: string | null;
     avg_reading_time_seconds: number | string | null;
     items: ContentItem[];
     reading_metrics: { page_url: string; reading_level: string | null; reading_time: string | null; word_count: number | null }[];
-}>;
+};
+export type ContentData = ReportScreen<'content', ContentReport>;
 
 export type PageData = {
     view: 'page';
     published: boolean;
+    postId: number;
     result: ReadResult<{ data: ListedIssue[]; meta: { total: number }; generated_at: string }> | null;
     allUrl: string | null;
+    priorities: ReportData<PrioritiesReport> | null;
+    clusters: ReportData<ClustersReport> | null;
+    content: ReportData<ContentReport> | null;
+    freshness: { lastScanAt: string | null; edited: boolean; active: boolean } | null;
+    rescan: { ajaxUrl: string; nonce: string } | null;
 };
 export type ColumnData = { view: 'column'; message: string; total: number | null; editorUrl: string | null };
 export type PreviewData = {
@@ -136,4 +177,4 @@ export type PreviewData = {
         truncated: boolean;
     } | null;
 };
-export type Payload = OverviewData | SettingsData | IssuesData | ClustersData | PrioritiesData | ContentData | PageData | ColumnData | PreviewData;
+export type Payload = OverviewData | SettingsData | ScansData | IssuesData | ClustersData | PrioritiesData | ContentData | PageData | ColumnData | PreviewData;

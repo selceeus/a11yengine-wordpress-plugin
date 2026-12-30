@@ -6,6 +6,12 @@ const actionLabels: Record<FormAction, string> = {
     property: 'Selecting property',
     refresh: 'Refreshing data',
     scan: 'Requesting scan',
+    generate: 'Requesting analysis',
+};
+
+const uncertain: Partial<Record<FormAction, string>> = {
+    scan: 'The scan may nevertheless have been queued; check the Scans screen before trying again.',
+    generate: 'The analysis may nevertheless have been queued; reload the page to check before trying again.',
 };
 
 export function useAdminForms<T extends FormViewData>(initialData: T) {
@@ -61,7 +67,7 @@ export function useAdminForms<T extends FormViewData>(initialData: T) {
                 ...current,
                 notice: {
                     error: true,
-                    message: `${detail} ${action === 'scan' ? 'The scan may nevertheless have been queued; check a11yengine before trying again.' : 'Your changes may have been saved. Reload the page to check before trying again.'}`,
+                    message: `${detail} ${uncertain[action] ?? 'Your changes may have been saved. Reload the page to check before trying again.'}`,
                 },
             }));
         } finally {
@@ -71,7 +77,7 @@ export function useAdminForms<T extends FormViewData>(initialData: T) {
         }
     }
 
-    return { data, pending, noticeRef, submit };
+    return { data, setData, pending, noticeRef, submit };
 }
 
 type Forms = ReturnType<typeof useAdminForms<FormViewData>>;
@@ -91,6 +97,7 @@ export function ActionForm({ action, children, forms }: { action: FormAction; ch
     return <form method="post" action={data.postUrl} onSubmit={event => submit(event, action)} aria-busy={pending === action} className="space-y-4">
         <input type="hidden" name="action" value={`a11yengine_${action}`} />
         <input type="hidden" name="_wpnonce" value={data.forms[action]} />
+        <input type="hidden" name="screen" value={data.view} />
         <fieldset disabled={pending !== null} className="space-y-4">{children}</fieldset>
     </form>;
 }

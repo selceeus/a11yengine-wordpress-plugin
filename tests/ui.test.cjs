@@ -23,16 +23,16 @@ test('admin CSS overrides only the A11yEngine menu icon', async () => {
 
 const result = data => ({ data, error: null, staleError: null, fetchedAt: 1700000000 });
 const issue = { id: 101, page_url: 'https://example.test/about/', rule_key: 'image-alt', severity: 'high', wcag_criteria: '1.1.1', status: 'open', description: '<img src=x onerror="window.injected=true">', first_detected_at: null, previewUrl: '/about/?a11ye_issue=101&a11ye_nonce=preview-nonce' };
-const links = Object.fromEntries(['overview', 'issues', 'clusters', 'priorities', 'content', 'settings'].map(name => [name, `https://example.test/wp-admin/admin.php?page=a11yengine${name === 'overview' ? '' : `-${name}`}`]));
+const links = Object.fromEntries(['overview', 'issues', 'clusters', 'priorities', 'content', 'scans', 'settings'].map(name => [name, `https://example.test/wp-admin/admin.php?page=a11yengine${name === 'overview' ? '' : `-${name}`}`]));
 const shared = {
     postUrl: 'https://example.test/wp-admin/admin-post.php', ajaxUrl: 'https://example.test/wp-admin/admin-ajax.php',
-    forms: { connection: 'connection-nonce', property: 'property-nonce', refresh: 'refresh-nonce', scan: 'scan-nonce' },
+    forms: { connection: 'connection-nonce', property: 'property-nonce', refresh: 'refresh-nonce', scan: 'scan-nonce', generate: 'generate-nonce', status: 'status-nonce' },
     connection: { origin: 'https://a11yengine.local', hasKey: true, propertyId: '7', propertySlug: 'example' },
     siteUrl: 'https://example.test/', links, notice: { message: 'Connection saved.', error: false },
 };
 const overview = { ...shared, view: 'overview', risk: result({ risk_score: null, snapshot_date: null, issue_counts: { high: 3, total: 3 }, generated_at: 'now' }) };
 const settings = { ...shared, view: 'settings', properties: result({ data: [{ id: 7, name: 'Example', base_url: 'https://example.test' }], generated_at: 'now' }) };
-const pageView = { view: 'page', published: true, allUrl: links.issues, result: result({ data: [issue], meta: { total: 1 }, generated_at: 'now' }) };
+const pageView = { view: 'page', published: true, postId: 42, allUrl: links.issues, result: result({ data: [issue], meta: { total: 1 }, generated_at: 'now' }), priorities: null, clusters: null, content: null, freshness: null, rescan: null };
 const cors = { 'Access-Control-Allow-Origin': '*' };
 
 const linked = { ...issue, editUrl: '/wp-admin/post.php?post=42&action=edit#a11yengine-page' };
@@ -71,7 +71,7 @@ for (const riskScore of [109425, null]) {
             assert.deepEqual(await summary.locator('dl > div').evaluateAll(items => Object.fromEntries(items.map(item => [
                 item.querySelector('dt').textContent.trim(),
                 item.querySelector('dd').textContent.trim(),
-            ]))), { high: '3 high issues', total: '3 active issues' });
+            ]))), { High: '3 high issues', Total: '3 active issues' });
             assert.doesNotMatch(await page.locator('#a11ye-overview').evaluate(host => host.shadowRoot.textContent), /Risk score|risk snapshot|snapshot date|109425|2026-12-29/i);
             assert.match(await summary.textContent(), /current when generated/);
         } finally {
@@ -126,7 +126,7 @@ test('shadcn views retain secure form contracts, escape remote text, and isolate
         assert.match(submitted.postData(), /name="action"\r\n\r\na11yengine_connection/);
         assert.match(submitted.postData(), /name="_wpnonce"\r\n\r\nconnection-nonce/);
         assert.match(submitted.postData(), /name="api_key"\r\n\r\n\r\n/);
-        await page.getByRole('status').filter({ hasText: 'Connection saved.' }).waitFor();
+        await page.locator('#a11ye-settings').getByRole('status').filter({ hasText: 'Connection saved.' }).waitFor();
     } finally {
         await browser.close();
     }
@@ -267,6 +267,109 @@ for (const [name, data] of Object.entries(screens)) {
         }
     });
 }
+
+const scanItem = overrides => ({ id: 12, status: 'pending', active: true, stalled: false, scope: 'site', target_url: null, pages_scanned: null, pages_discovered: null, total_violations: null, created_at: '2026-12-01T00:00:00Z', started_at: null, completed_at: null, ...overrides });
+const history = items => result({ data: items, generated_at: 'now' });
+const analysis = (resource, label, overrides) => ({ resource, label, attempt: null, generatedAt: null, hasReport: false, error: null, ...overrides });
+const scansView = {
+    ...shared, notice: null, view: 'scans', scans: history([scanItem()]),
+    reports: [analysis('issue-clusters', 'Issue clusters', { attempt: { status: 'pending', requested_at: null } }), analysis('content-audit', 'Content audit')],
+};
+
+async function assertAccessible(page, id) {
+    assert.equal(await page.locator(id).evaluate(host => {
+        const box = host.shadowRoot.querySelector('.a11ye-content');
+        return box.scrollWidth <= box.clientWidth;
+    }), true);
+    await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
+    const audit = await page.evaluate(selector => window.axe.run([selector]), id);
+    assert.deepEqual(audit.violations.map(item => item.id), []);
+}
+
+test('overview surfaces scan status, next fixes, clusters and content tasks', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ viewport: { width: 320, height: 800 } });
+        await load(page, [['a11ye-overview', {
+            ...overview, notice: null,
+            scans: history([scanItem({ status: 'completed', active: false, pages_scanned: 8, completed_at: '2026-12-01T00:00:00Z' })]),
+            priorities: screens.priorities.result, clusters: screens.clusters.result, content: screens.content.result,
+        }]]);
+        for (const name of ['Scan status', 'Recommended next fixes', 'High-impact issue clusters', 'Content tasks']) {
+            await page.getByRole('heading', { name }).waitFor();
+        }
+        await page.getByText(/Last completed site scan: .+ 8 pages scanned/).waitFor();
+        await page.getByText('1. Add alt text').waitFor();
+        await page.getByText('1 active issue on 1 page').waitFor();
+        await page.getByText('Image lacks alt text.').waitFor();
+        assert.equal(await page.evaluate(() => window.injected), undefined);
+        await assertAccessible(page, '#a11ye-overview');
+    } finally {
+        await browser.close();
+    }
+});
+
+test('scans view keeps queued work distinct from completed work and polls until it finishes', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ viewport: { width: 320, height: 800 } });
+        await page.clock.install();
+        const requests = [];
+        await page.route(shared.ajaxUrl, route => {
+            requests.push(route.request().postData());
+            return route.fulfill({ json: { success: true, data: {
+                ...scansView,
+                scans: history([scanItem({ status: 'completed', active: false })]),
+                reports: [analysis('issue-clusters', 'Issue clusters', { hasReport: true, generatedAt: '2026-12-01T00:00:00Z' }), scansView.reports[1]],
+            } }, headers: cors });
+        });
+        await load(page, [['a11ye-scans', scansView]]);
+        const status = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: '12' }) }).getByRole('cell').nth(1);
+        assert.equal(await status.textContent(), 'Queued');
+        await page.getByText('In progress: 1 scan, 1 analysis.').waitFor();
+        assert.equal(await page.getByRole('button', { name: 'Generate Issue clusters' }).isDisabled(), true);
+        assert.equal(await page.getByRole('button', { name: 'Generate Content audit' }).isEnabled(), true);
+        await assertAccessible(page, '#a11ye-scans');
+        const pause = page.getByRole('button', { name: 'Pause automatic updates' });
+        await pause.click();
+        await page.clock.runFor(31000);
+        assert.equal(requests.length, 0);
+        await pause.click();
+        await page.clock.runFor(16000);
+        await page.getByText('No scans or analyses are in progress.').waitFor();
+        assert.equal(await status.textContent(), 'Completed');
+        assert.match(requests[0], /name="action"\r\n\r\na11yengine_status/);
+        assert.match(requests[0], /name="_wpnonce"\r\n\r\nstatus-nonce/);
+        await page.clock.runFor(31000);
+        assert.equal(requests.length, 1);
+    } finally {
+        await browser.close();
+    }
+});
+
+test('page rescan reports the queued request and ignores repeat activation', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        const requests = [];
+        await page.route(shared.ajaxUrl, route => {
+            requests.push(route.request().postData());
+            return route.fulfill({ json: { success: true, data: { message: 'Scan 12 queued (pending).' } }, headers: cors });
+        });
+        await load(page, [['a11ye-page-42', { ...pageView, freshness: { lastScanAt: null, edited: true, active: false }, rescan: { ajaxUrl: shared.ajaxUrl, nonce: 'rescan-nonce' } }]]);
+        await page.getByText('Edited since the last scan; results may be outdated.').waitFor();
+        const button = page.getByRole('button', { name: 'Rescan this page' });
+        await button.click();
+        await page.getByRole('status').filter({ hasText: 'Scan 12 queued (pending).' }).waitFor();
+        assert.equal(await button.getAttribute('aria-disabled'), 'true');
+        await button.click({ force: true });
+        assert.equal(requests.length, 1);
+        assert.match(requests[0], /name="post_id"\r\n\r\n42/);
+        assert.match(requests[0], /name="_wpnonce"\r\n\r\nrescan-nonce/);
+    } finally {
+        await browser.close();
+    }
+});
 
 test('copying a content suggestion reports success and failure', async () => {
     const browser = await chromium.launch();
