@@ -43,9 +43,22 @@ Install this update-enabled plugin manually once on existing sites; older instal
 
 ## Using the integration
 
-The overview shows property-wide active issue counts by severity, with fetch and API generation times. Numeric risk scores and risk snapshot dates are not displayed. **Pages > All Pages** and the page editor show issues matched to a published page's public permalink. Matching normalizes host casing, default ports and fragments only; it preserves path case, encoding, query strings and trailing slashes. Other hosts, aliases, redirects, multilingual variants and non-page URLs are not automatically mapped; unmatched issues are shown on the overview. No page is certified as accessible or passed.
+The integration requires an a11yengine deployment that provides the `issue-list`, `page-counts`, `issue-clusters`, `risk-priorities` and `content-audit` WordPress API routes. Update the app before the plugin.
 
-The issues endpoint returns **at most 50 priority issues for the entire property**, not a complete list or page coverage. Empty or unmatched results do not prove a page was scanned or has no issues. Issue counts on pages refer only to this fetched list. The generated time is not a scan completion time.
+The **a11yengine** menu contains:
+
+| Screen | Contents |
+|---|---|
+| Overview | Active issue counts by severity, **Refresh data** and **Queue property scan**. |
+| Issues | All active issues for the property, 20 per page, with search, severity and status filters. |
+| Issue Clusters | The latest AI cluster report: suspected shared component, recommended fix and linked issues. |
+| Risk Priorities | The latest AI risk advisory in ranked order, with effort, impact and affected pages. Numeric risk scores are not displayed. |
+| Content Audit | The latest AI content audit by category, with suggested text to copy and reading metrics. |
+| Settings | Connection and property selection. |
+
+These screens are read-only: nothing on the site is changed automatically. Cluster, priority and content reports are generated in a11yengine and are historical snapshots, so check each report date. Reports show at most 50 entries and say when more exist. AI suggestions need human review before use.
+
+**Pages > All Pages** and the page editor show active issues matched to a published page's public permalink. The page list counts all matching issues; the editor panel lists up to 50 and links to the full filtered list. Matching normalizes scheme and host casing, default ports and fragments only; it preserves path case, encoding, query strings and trailing slashes. Other hosts, aliases, redirects, multilingual variants and non-page URLs are not automatically mapped, so a staging or local site will not match issues scanned on a production host. Zero matches do not prove a page was scanned or is accessible. The generated time is not a scan completion time.
 
 For a published page, choose **Preview locations** beside an issue to open an authenticated, non-cached view of findings from the latest completed scan in which that issue was detected. Select a finding to highlight a possible matching element. Check the finding details and scan date: selectors can become stale, and a matching element is not guaranteed to be the original one. Journey findings cannot be highlighted because their required page state may differ. The preview shows at most 100 findings and reports when more exist; it does not establish current scan coverage. Page and asset caches must respect logged-in requests and the `DONOTCACHEPAGE` constant.
 
@@ -59,11 +72,11 @@ From the plugin directory, run `php tests/run.php` and `php tests/update-checker
 
 ## UI development
 
-The overview, page-editor panel, page-list column and finding preview use bundled React and shadcn components. Each view renders in an open shadow root so Tailwind and the plugin's design tokens do not restyle WordPress admin or the site's theme. The neutral palette and square corners match the Laravel application. The preview is non-modal and can be collapsed; it automatically collapses when focus returns to the underlying page.
+The admin screens, page-editor panel, page-list column and finding preview use bundled React and shadcn components. Each view renders in an open shadow root so Tailwind and the plugin's design tokens do not restyle WordPress admin or the site's theme. The neutral palette and square corners match the Laravel application. The preview is non-modal and can be collapsed; it automatically collapses when focus returns to the underlying page.
 
 Use `css/admin.css` for plugin-specific WordPress admin styling outside the React shadow roots, such as the A11yEngine menu icon. It loads on admin screens for users with `manage_options`, since the plugin menu appears throughout admin. Keep selectors scoped to A11yEngine elements. This file is loaded directly and versioned by its modification time: save it and refresh the admin page; no rebuild is needed. `css/preview.css` handles frontend finding highlights, while `src/style.css` styles the React views and requires `npm run build`.
 
-PHP still enforces permissions, validates nonces and performs all A11yEngine API requests. Only view data and WordPress form nonces are sent to React; the stored API key is never included. Connection, property selection, refresh and scan actions submit asynchronously through authenticated WordPress AJAX handlers and update the mounted overview without reloading the admin page. Pending actions prevent duplicate submissions, results are announced and focused, and failed requests retain form entries. Requests are never automatically retried; a failed scan response may still mean a scan was queued. The original admin POST handlers remain available as a server-side fallback. Navigating to other WordPress screens or the page preview still uses normal navigation. JavaScript is required to use the views.
+PHP still enforces permissions, validates nonces and performs all A11yEngine API requests. Only view data and WordPress form nonces are sent to React; the stored API key is never included. Connection, property selection, refresh and scan actions submit asynchronously through authenticated WordPress AJAX handlers and update the mounted overview without reloading the admin page. Issue filters and pagination use ordinary page loads. Pending actions prevent duplicate submissions, results are announced and focused, and failed requests retain form entries. Requests are never automatically retried; a failed scan response may still mean a scan was queued. The original admin POST handlers remain available as a server-side fallback. Navigating to other WordPress screens or the page preview still uses normal navigation. JavaScript is required to use the views.
 
 To develop the UI:
 
