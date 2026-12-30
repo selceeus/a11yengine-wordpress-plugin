@@ -57,9 +57,11 @@ The **a11yengine** menu contains:
 | Scans | The 20 most recent scans, **Queue property scan**, and **Generate** or **Regenerate** for each AI analysis. |
 | Settings | Connection, property selection and diagnostics. |
 
-Issues, reports and scans link to the matching a11yengine screen, where statuses are changed. The issue list shows whether the latest page rescan still detected each issue.
+Issues, reports and scans link to the matching a11yengine screen. The issue list shows whether the latest page rescan still detected each issue, and the editor panel summarizes that above its table.
 
-Nothing on the site is changed automatically. Cluster, priority and content reports are historical snapshots, so check each report date. A previous report stays available until a new one completes. Reports show at most 50 entries and say when more exist. AI suggestions need human review before use.
+Administrators can change an issue's status (open, in progress, resolved, ignored or false positive) in the issue tables and on Risk Priorities: choose a status, then **Save**. Nothing is saved on selection alone. The change applies in a11yengine immediately and is logged against the API key, not the WordPress user. Resolved, ignored and false-positive issues drop off the active lists on the next page load; reopen them in a11yengine. This needs an app with the issue status route, and it lets any `wordpress`-scope key write statuses, so keep keys private.
+
+Nothing in your site's content is changed automatically. Cluster, priority and content reports are historical snapshots, so check each report date. A previous report stays available until a new one completes. Reports show at most 50 entries and say when more exist. AI suggestions need human review before use.
 
 While a scan or analysis is queued or running, the Scans screen checks for updates every 15 seconds in visible tabs. Automatic updates can be paused, and they stop after an error.
 
