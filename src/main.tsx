@@ -5,6 +5,13 @@ import type { Payload } from './types';
 import { Overview } from './views/overview';
 import { Page, Column } from './views/page';
 import { Preview } from './views/preview';
+import { Settings } from './views/settings';
+import { IssuesScreen } from './views/issues';
+import { Clusters } from './views/clusters';
+import { Priorities } from './views/priorities';
+import { Content } from './views/content';
+
+const views: Payload['view'][] = ['overview', 'settings', 'issues', 'clusters', 'priorities', 'content', 'page', 'column', 'preview'];
 
 class ViewBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
     state = { failed: false };
@@ -18,6 +25,11 @@ class ViewBoundary extends Component<{ children: ReactNode }, { failed: boolean 
 function View({ data, host }: { data: Payload; host: HTMLElement }) {
     switch (data.view) {
         case 'overview': return <Overview data={data} />;
+        case 'settings': return <Settings data={data} />;
+        case 'issues': return <IssuesScreen data={data} />;
+        case 'clusters': return <Clusters data={data} />;
+        case 'priorities': return <Priorities data={data} />;
+        case 'content': return <Content data={data} />;
         case 'page': return <Page data={data} />;
         case 'column': return <Column data={data} />;
         case 'preview': return <Preview data={data} host={host} />;
@@ -29,7 +41,7 @@ for (const host of document.querySelectorAll<HTMLElement>('[data-a11ye-view]')) 
         const encoded = document.getElementById(`${host.id}-data`);
         if (!encoded) throw new Error('Missing accessibility view data.');
         const data: Payload = JSON.parse(encoded.textContent || '');
-        if (!data || !['overview', 'page', 'column', 'preview'].includes(data.view) || data.view !== host.dataset.a11yeView) throw new Error('Invalid accessibility view type.');
+        if (!data || !views.includes(data.view) || data.view !== host.dataset.a11yeView) throw new Error('Invalid accessibility view type.');
         const shadow = host.attachShadow({ mode: 'open', delegatesFocus: true });
         const sheet = document.createElement('style');
         sheet.textContent = style;

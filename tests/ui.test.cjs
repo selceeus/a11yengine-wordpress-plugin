@@ -23,14 +23,25 @@ test('admin CSS overrides only the A11yEngine menu icon', async () => {
 
 const result = data => ({ data, error: null, staleError: null, fetchedAt: 1700000000 });
 const issue = { id: 101, page_url: 'https://example.test/about/', rule_key: 'image-alt', severity: 'high', wcag_criteria: '1.1.1', status: 'open', description: '<img src=x onerror="window.injected=true">', first_detected_at: null, previewUrl: '/about/?a11ye_issue=101&a11ye_nonce=preview-nonce' };
-const overview = {
-    view: 'overview', postUrl: 'https://example.test/wp-admin/admin-post.php', ajaxUrl: 'https://example.test/wp-admin/admin-ajax.php',
+const links = Object.fromEntries(['overview', 'issues', 'clusters', 'priorities', 'content', 'settings'].map(name => [name, `https://example.test/wp-admin/admin.php?page=a11yengine${name === 'overview' ? '' : `-${name}`}`]));
+const shared = {
+    postUrl: 'https://example.test/wp-admin/admin-post.php', ajaxUrl: 'https://example.test/wp-admin/admin-ajax.php',
     forms: { connection: 'connection-nonce', property: 'property-nonce', refresh: 'refresh-nonce', scan: 'scan-nonce' },
     connection: { origin: 'https://a11yengine.local', hasKey: true, propertyId: '7', propertySlug: 'example' },
-    siteUrl: 'https://example.test/', notice: { message: 'Connection saved.', error: false },
-    properties: result({ data: [{ id: 7, name: 'Example', base_url: 'https://example.test' }], generated_at: 'now' }),
-    risk: result({ risk_score: null, snapshot_date: null, issue_counts: { high: 3, total: 3 }, generated_at: 'now' }),
-    issues: result({ data: [issue], generated_at: 'now', priorityCount: 3 }),
+    siteUrl: 'https://example.test/', links, notice: { message: 'Connection saved.', error: false },
+};
+const overview = { ...shared, view: 'overview', risk: result({ risk_score: null, snapshot_date: null, issue_counts: { high: 3, total: 3 }, generated_at: 'now' }) };
+const settings = { ...shared, view: 'settings', properties: result({ data: [{ id: 7, name: 'Example', base_url: 'https://example.test' }], generated_at: 'now' }) };
+const pageView = { view: 'page', published: true, allUrl: links.issues, result: result({ data: [issue], meta: { total: 1 }, generated_at: 'now' }) };
+const cors = { 'Access-Control-Allow-Origin': '*' };
+
+const linked = { ...issue, editUrl: '/wp-admin/post.php?post=42&action=edit#a11yengine-page' };
+const report = items => result({ attempt: { status: 'completed', requested_at: null }, report: { generated_at: '2026-12-01T00:00:00Z', truncated: false, ...items }, generated_at: 'now' });
+const screens = {
+    issues: { view: 'issues', configured: true, links, formAction: 'https://example.test/wp-admin/admin.php', filters: { search: '', severity: 'high', status: '', page_url: '' }, prevUrl: null, nextUrl: `${links.issues}&paged=2`, result: result({ data: [linked], meta: { page: 1, per_page: 20, total: 21, last_page: 2 }, generated_at: 'now' }) },
+    priorities: { view: 'priorities', configured: true, links, result: report({ issues_analyzed: 3, items: [{ rank: 1, title: 'Add alt text', rule_key: 'image-alt', severity: 'high', effort: 'easy', quick_win: true, user_impact: 'high', compliance_importance: null, rationale: '<img src=x onerror="window.injected=true">', issue: linked, active_page_count: 1, pages: [{ url: linked.page_url, editUrl: linked.editUrl, postId: 42 }] }] }) },
+    clusters: { view: 'clusters', configured: true, links, result: report({ issues_analyzed: 3, items: [{ name: 'Images without alternatives', suspected_component: 'Gallery', recommended_fix: 'Require alt text.', severity: 'high', priority: null, wcag_criteria: ['1.1.1'], notes: null, active_issue_count: 1, resolved_issue_count: 0, missing_issue_count: 0, active_page_count: 1, issues: [linked], issues_truncated: false }] }) },
+    content: { view: 'content', configured: true, links, result: report({ pages_analyzed: 1, avg_reading_level: 'Grade 9', avg_reading_time_seconds: 60, reading_metrics: [{ page_url: linked.page_url, reading_level: 'Grade 9', reading_time: '1 min', word_count: 200 }], items: [{ page_url: linked.page_url, category: 'alt_text', issue_type: null, severity: 'high', wcag_criteria: '1.1.1', current_text: null, problem: 'Image lacks alt text.', suggestion: 'Describe the photo.', suggested_alt_text: 'Team at work', element_html: '<img src="team.jpg">', writer_note: null, developer_note: 'Add an alt attribute.', issue: linked, page: null }] }) },
 };
 
 test('overview retains its branding without the example dashboard header', async () => {
@@ -39,7 +50,7 @@ test('overview retains its branding without the example dashboard header', async
         const page = await browser.newPage({ viewport: { width: 375, height: 800 } });
         await load(page, [['a11ye-overview', overview]]);
         await page.getByRole('heading', { name: 'A11yEngine for WordPress' }).waitFor();
-        assert.equal(await page.getByRole('img', { name: 'A11yEngine for WordPress' }).count(), 1);
+        assert.equal(await page.getByRole('heading', { name: 'A11yEngine for WordPress' }).count(), 1);
         assert.equal(await page.getByText('Job Management').count(), 0);
     } finally {
         await browser.close();
@@ -60,7 +71,7 @@ for (const riskScore of [109425, null]) {
             assert.deepEqual(await summary.locator('dl > div').evaluateAll(items => Object.fromEntries(items.map(item => [
                 item.querySelector('dt').textContent.trim(),
                 item.querySelector('dd').textContent.trim(),
-            ]))), { high: '3', total: '3' });
+            ]))), { high: '3 high issues', total: '3 active issues' });
             assert.doesNotMatch(await page.locator('#a11ye-overview').evaluate(host => host.shadowRoot.textContent), /Risk score|risk snapshot|snapshot date|109425|2026-12-29/i);
             assert.match(await summary.textContent(), /current when generated/);
         } finally {
@@ -75,8 +86,9 @@ test('shadcn views retain secure form contracts, escape remote text, and isolate
         const page = await browser.newPage({ viewport: { width: 320, height: 800 } });
         await load(page, [
             ['a11ye-overview', overview],
-            ['a11ye-page-42', { view: 'page', published: true, result: result({ data: [issue], generated_at: 'now' }) }],
-            ['a11ye-column-42', { view: 'column', message: '1 high. Coverage unknown.', editorUrl: '/editor' }],
+            ['a11ye-settings', settings],
+            ['a11ye-page-42', pageView],
+            ['a11ye-column-42', { view: 'column', message: '1 active issue: 1 high. Coverage unknown.', total: 1, editorUrl: '/editor' }],
         ], '<main><h1>WordPress</h1><button id="sentinel" style="color:rgb(0,128,0)">WordPress button</button></main><style>button { background: red !important; } input { width: 2000px !important; }</style>');
         const connection = page.locator('form').filter({ has: page.getByRole('button', { name: 'Save connection' }) });
         await connection.waitFor();
@@ -84,10 +96,10 @@ test('shadcn views retain secure form contracts, escape remote text, and isolate
             const values = new FormData(form);
             return { action: form.getAttribute('action'), nonce: values.get('_wpnonce'), operation: values.get('action'), key: values.get('api_key') };
         });
-        assert.deepEqual(controls, { action: overview.postUrl, nonce: 'connection-nonce', operation: 'a11yengine_connection', key: '' });
+        assert.deepEqual(controls, { action: settings.postUrl, nonce: 'connection-nonce', operation: 'a11yengine_connection', key: '' });
         assert.equal(await page.getByLabel('API key', { exact: true }).getAttribute('required'), null);
         assert.equal(await page.locator('[data-slot="card"]').count() > 0, true);
-        assert.equal(await page.locator('[data-slot="table"]').count(), 2);
+        assert.equal(await page.locator('[data-slot="table"]').count(), 1);
         assert.equal(await page.locator('[data-slot="badge"]').count() > 0, true);
         assert.equal(await page.evaluate(() => window.injected), undefined);
         assert.equal(await page.locator('#sentinel').evaluate(el => getComputedStyle(el).color), 'rgb(0, 128, 0)');
@@ -103,9 +115,9 @@ test('shadcn views retain secure form contracts, escape remote text, and isolate
             return box.scrollWidth <= box.clientWidth;
         }), true);
         await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
-        const audit = await page.evaluate(() => window.axe.run(['#a11ye-overview', '#a11ye-page-42', '#a11ye-column-42']));
+        const audit = await page.evaluate(() => window.axe.run(['#a11ye-overview', '#a11ye-settings', '#a11ye-page-42', '#a11ye-column-42']));
         assert.deepEqual(audit.violations.map(item => item.id), []);
-        await page.route(overview.ajaxUrl, route => route.fulfill({ json: { success: true, data: overview }, headers: { 'Access-Control-Allow-Origin': '*' } }));
+        await page.route(overview.ajaxUrl, route => route.fulfill({ json: { success: true, data: settings }, headers: cors }));
         const [submitted] = await Promise.all([
             page.waitForRequest(overview.ajaxUrl),
             page.getByRole('button', { name: 'Save connection' }).click(),
@@ -124,7 +136,7 @@ test('overview actions update React state without navigation, block duplicate re
     const browser = await chromium.launch();
     try {
         const page = await browser.newPage();
-        await load(page, [['a11ye-overview', overview]]);
+        await load(page, [['a11ye-overview', { ...overview, notice: null }], ['a11ye-settings', { ...settings, notice: null }]]);
         await page.getByRole('button', { name: 'Refresh data' }).waitFor();
         await page.evaluate(() => { window.mountSentinel = document.querySelector('#a11ye-overview').shadowRoot.querySelector('form'); });
         const originalUrl = page.url();
@@ -133,12 +145,12 @@ test('overview actions update React state without navigation, block duplicate re
         const submitted = [];
         let release;
         const held = new Promise(resolve => { release = resolve; });
-        const next = {
-            ...overview,
+        const changes = {
             forms: { connection: 'next-connection', property: 'next-property', refresh: 'next-refresh', scan: 'next-scan' },
             notice: { message: 'Data refreshed.', error: false },
-            risk: result({ ...overview.risk.data, risk_score: 42, issue_counts: { high: 4, total: 4 } }),
         };
+        const next = { ...overview, ...changes, risk: result({ ...overview.risk.data, risk_score: 42, issue_counts: { high: 4, total: 4 } }) };
+        const nextSettings = { ...settings, ...changes };
         await page.route(overview.ajaxUrl, async route => {
             submitted.push(route.request().postData());
             if (submitted.length === 1) await held;
@@ -146,11 +158,11 @@ test('overview actions update React state without navigation, block duplicate re
             const data = action.includes('a11yengine_scan')
                 ? { ...next, notice: { message: 'Scan 123 queued (pending).', error: false } }
                 : action.includes('a11yengine_property')
-                    ? { ...next, connection: { ...next.connection, propertySlug: 'selected-example' }, notice: { message: 'Property selected.', error: false } }
+                    ? { ...nextSettings, notice: { message: 'Property selected.', error: false } }
                     : action.includes('a11yengine_connection')
-                        ? { ...next, notice: { message: 'Connection saved.', error: false } }
+                        ? { ...nextSettings, notice: { message: 'Connection saved.', error: false } }
                         : next;
-            await route.fulfill({ json: { success: true, data }, headers: { 'Access-Control-Allow-Origin': '*' } });
+            await route.fulfill({ json: { success: true, data }, headers: cors });
         });
         await page.getByRole('button', { name: 'Refresh data' }).focus();
         await page.getByRole('button', { name: 'Refresh data' }).press('Enter');
@@ -160,17 +172,18 @@ test('overview actions update React state without navigation, block duplicate re
         assert.equal(submitted.length, 1);
         release();
         const summary = page.locator('[data-slot="card"]').filter({ has: page.getByRole('heading', { name: 'Active issues by severity' }) });
-        await summary.locator('dd').filter({ hasText: /^4$/ }).first().waitFor();
+        await summary.locator('dd').filter({ hasText: /^4 (high|active) issues$/ }).first().waitFor();
         assert.equal(await page.getByText('Risk score: 42', { exact: true }).count(), 0);
         await page.getByRole('status').filter({ hasText: 'Data refreshed.' }).waitFor();
         assert.equal(await page.evaluate(() => document.querySelector('#a11ye-overview').shadowRoot.activeElement?.textContent), 'Data refreshed.');
         assert.equal(await page.evaluate(() => window.mountSentinel === document.querySelector('#a11ye-overview').shadowRoot.querySelector('form')), true);
         await page.getByRole('button', { name: 'Confirm property' }).click();
-        await page.getByText('selected-example', { exact: true }).waitFor();
-        assert.match(submitted[1], /name="_wpnonce"\r\n\r\nnext-property/);
+        await page.getByRole('status').filter({ hasText: 'Property selected.' }).waitFor();
+        assert.match(submitted[1], /name="_wpnonce"\r\n\r\nproperty-nonce/);
         await page.getByLabel('API key', { exact: true }).fill('new-test-key');
         await page.getByRole('button', { name: 'Save connection' }).click();
         await page.getByRole('status').filter({ hasText: 'Connection saved.' }).waitFor();
+        assert.match(submitted[2], /name="_wpnonce"\r\n\r\nnext-connection/);
         assert.equal(await page.getByLabel('API key', { exact: true }).inputValue(), '');
         await page.getByRole('checkbox').check();
         await page.getByRole('button', { name: 'Queue property scan' }).click();
@@ -181,7 +194,7 @@ test('overview actions update React state without navigation, block duplicate re
         assert.equal(page.url(), originalUrl);
         assert.equal(navigations, 0);
         await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
-        const audit = await page.evaluate(() => window.axe.run(['#a11ye-overview']));
+        const audit = await page.evaluate(() => window.axe.run(['#a11ye-overview', '#a11ye-settings']));
         assert.deepEqual(audit.violations.map(item => item.id), []);
     } finally {
         await browser.close();
@@ -192,24 +205,24 @@ test('asynchronous errors are visible and focused without losing form entries or
     const browser = await chromium.launch();
     try {
         const page = await browser.newPage();
-        await load(page, [['a11ye-overview', overview]]);
+        await load(page, [['a11ye-overview', { ...overview, notice: null }], ['a11ye-settings', { ...settings, notice: null }]]);
         await page.getByLabel('API key', { exact: true }).fill('keep-unsubmitted-key');
         let requests = 0;
         await page.route(overview.ajaxUrl, async route => {
             requests++;
             if (requests === 1) {
-                await route.fulfill({ status: 403, json: { success: false, data: { message: 'Your session has expired. Reload the page before trying again.' } }, headers: { 'Access-Control-Allow-Origin': '*' } });
+                await route.fulfill({ status: 403, json: { success: false, data: { message: 'Your session has expired. Reload the page before trying again.' } }, headers: cors });
             } else if (requests === 2) {
-                await route.fulfill({ status: 400, json: { success: false, data: { ...overview, notice: { message: 'Select a property from the available list.', error: true } } }, headers: { 'Access-Control-Allow-Origin': '*' } });
+                await route.fulfill({ status: 400, json: { success: false, data: { ...settings, notice: { message: 'Select a property from the available list.', error: true } } }, headers: cors });
             } else if (requests === 3) {
-                await route.fulfill({ contentType: 'text/html', body: '<p>Login required</p>', headers: { 'Access-Control-Allow-Origin': '*' } });
+                await route.fulfill({ contentType: 'text/html', body: '<p>Login required</p>', headers: cors });
             } else {
                 await route.abort('failed');
             }
         });
         await page.getByRole('button', { name: 'Save connection' }).click();
         await page.getByRole('alert').filter({ hasText: 'Your session has expired.' }).waitFor();
-        assert.match(await page.evaluate(() => document.querySelector('#a11ye-overview').shadowRoot.activeElement?.textContent), /Your session has expired/);
+        assert.match(await page.evaluate(() => document.querySelector('#a11ye-settings').shadowRoot.activeElement?.textContent), /Your session has expired/);
         assert.equal(await page.getByLabel('API key', { exact: true }).inputValue(), 'keep-unsubmitted-key');
         await page.getByRole('button', { name: 'Confirm property' }).click();
         await page.getByRole('alert').filter({ hasText: 'Select a property from the available list.' }).waitFor();
@@ -222,8 +235,69 @@ test('asynchronous errors are visible and focused without losing form entries or
         assert.equal(await page.getByRole('button', { name: 'Queue property scan' }).isEnabled(), true);
         assert.equal(requests, 4);
         await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
-        const audit = await page.evaluate(() => window.axe.run(['#a11ye-overview']));
+        const audit = await page.evaluate(() => window.axe.run(['#a11ye-overview', '#a11ye-settings']));
         assert.deepEqual(audit.violations.map(item => item.id), []);
+    } finally {
+        await browser.close();
+    }
+});
+
+for (const [name, data] of Object.entries(screens)) {
+    test(`${name} screen is accessible, reflows at 320px and escapes remote text`, async () => {
+        const browser = await chromium.launch();
+        try {
+            const page = await browser.newPage({ viewport: { width: 320, height: 800 } });
+            await load(page, [['a11ye-screen', data]]);
+            await page.getByRole('heading', { level: 1 }).waitFor();
+            for (const trigger of await page.locator('[data-slot="collapsible-trigger"]').all()) {
+                await trigger.click();
+                assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
+            }
+            assert.equal(await page.locator(`a[href="${linked.editUrl}"]`).count() > 0, true);
+            assert.equal(await page.evaluate(() => window.injected), undefined);
+            assert.equal(await page.locator('#a11ye-screen').evaluate(host => {
+                const box = host.shadowRoot.querySelector('.a11ye-content');
+                return box.scrollWidth <= box.clientWidth;
+            }), true);
+            await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
+            const audit = await page.evaluate(() => window.axe.run(['#a11ye-screen']));
+            assert.deepEqual(audit.violations.map(item => item.id), []);
+        } finally {
+            await browser.close();
+        }
+    });
+}
+
+test('copying a content suggestion reports success and failure', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        await load(page, [['a11ye-content', screens.content]]);
+        await page.evaluate(() => {
+            Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.copied = text; } } });
+        });
+        const button = page.getByRole('button', { name: /^Copy alt text/ });
+        await button.click();
+        await page.getByRole('status').filter({ hasText: 'Copied' }).waitFor();
+        assert.equal(await page.evaluate(() => window.copied), 'Team at work');
+        await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('denied')); });
+        await button.click();
+        await page.getByRole('status').filter({ hasText: 'Copy failed' }).waitFor();
+    } finally {
+        await browser.close();
+    }
+});
+
+test('a failed regeneration keeps the previous report, and a missing report is not shown as a clean result', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        const failed = { ...screens.clusters, result: result({ ...screens.clusters.result.data, attempt: { status: 'failed', requested_at: null } }) };
+        const missing = { ...screens.priorities, result: result({ attempt: null, report: null, generated_at: 'now' }) };
+        await load(page, [['a11ye-clusters', failed], ['a11ye-priorities', missing]]);
+        await page.getByText(/latest issue clusters generation failed/).waitFor();
+        await page.getByRole('heading', { name: 'Images without alternatives' }).waitFor();
+        await page.getByText(/No risk priorities report has been generated yet/).waitFor();
     } finally {
         await browser.close();
     }
@@ -234,7 +308,7 @@ test('stale data, preview error and malformed bootstrap are visible, not empty s
     try {
         const page = await browser.newPage();
         await load(page, [
-            ['a11ye-overview', { ...overview, properties: { ...overview.properties, staleError: 'Network unavailable.' } }],
+            ['a11ye-settings', { ...settings, properties: { ...settings.properties, staleError: 'Network unavailable.' } }],
             ['a11ye-preview', { view: 'preview', editorUrl: '/editor', error: 'The issue does not match this page.', preview: null }],
         ]);
         await page.getByText('Refresh failed: Network unavailable. Showing stale cached data.').waitFor();

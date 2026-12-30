@@ -1,9 +1,12 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { ChevronDownIcon } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardContent, CardDescription } from '@/components/ui/card';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell, TableCaption } from '@/components/ui/table';
-import type { Issue, ReadResult } from '@/types';
+import type { ListedIssue, ReadResult, ReportData } from '@/types';
 
 export function Section({ title, description, children, level = 2 }: { title: string; description?: string; children: ReactNode; level?: 2 | 3 }) {
     const Heading = level === 2 ? 'h2' : 'h3';
@@ -18,18 +21,92 @@ export function ResultStatus({ result }: { result: ReadResult<{ generated_at: st
     return <>{result.error && <Message error>{result.error}</Message>}{result.staleError && <Message error>Refresh failed: {result.staleError} Showing stale cached data.</Message>}{result.data && <p className="text-sm text-muted-foreground">Fetched: {result.fetchedAt === null ? 'Unknown' : new Date(result.fetchedAt * 1000).toLocaleString()} | API generated: {result.data.generated_at}</p>}</>;
 }
 
-export const coverageWarning = 'At most the top 50 active issues for the property are fetched; page completeness and scan coverage are unknown.';
+export const label = (value: string | null | undefined) => value ? value.replace(/_/g, ' ').replace(/^./, first => first.toUpperCase()) : null;
 
-export function Issues({ issues, page = false }: { issues: Issue[]; page?: boolean }) {
-    if (!issues.length) return <p className="text-sm">No {page ? '' : 'unmatched '}issues in the fetched priority list; coverage unknown.</p>;
-    return <Table containerLabel={page ? 'Scrollable page priority issues' : 'Scrollable unmatched priority issues'}>
-        <TableCaption>{page ? 'Priority issues for this page' : 'Unmatched priority issues'}</TableCaption>
-        <TableHeader><TableRow>{['Issue ID', 'Page URL', 'Rule', 'Severity', 'WCAG', 'Status', 'Description', 'First detected', ...(page ? ['Location'] : [])].map(title => <TableHead key={title} scope="col">{title}</TableHead>)}</TableRow></TableHeader>
-        <TableBody>{issues.map((issue, index) => <TableRow key={`${issue.id}-${index}`}>
-            <TableCell>{issue.id}</TableCell><TableCell className="max-w-64 whitespace-normal break-all">{issue.page_url}</TableCell><TableCell>{issue.rule_key}</TableCell>
-            <TableCell><Badge variant="secondary">{issue.severity}</Badge></TableCell><TableCell>{issue.wcag_criteria || 'Not available'}</TableCell><TableCell>{issue.status}</TableCell>
-            <TableCell className="min-w-48 max-w-96 whitespace-normal">{issue.description}</TableCell><TableCell>{issue.first_detected_at || 'Not available'}</TableCell>
-            {page && <TableCell className="whitespace-normal">{issue.previewUrl ? <a href={issue.previewUrl}>Preview locations for issue {issue.id}</a> : 'Location unavailable.'}</TableCell>}
+export function ScreenHeader({ title, children }: { title: string; children: ReactNode }) {
+    return <div className="space-y-1"><h1 className="text-2xl font-bold">{title}</h1><p className="text-muted-foreground">{children}</p></div>;
+}
+
+export function NotConfigured({ settingsUrl }: { settingsUrl: string }) {
+    return <Message><a href={settingsUrl}>Connect a11yengine and select a property in Settings</a> to see this information.</Message>;
+}
+
+export function Facts({ facts }: { facts: [string, string | number | null][] }) {
+    return <dl className="flex flex-wrap gap-4">{facts.filter(([, value]) => value !== null).map(([name, value]) => <div key={name} className="border p-3">
+        <dt className="text-sm text-muted-foreground">{name}</dt><dd className="font-semibold">{value}</dd>
+    </div>)}</dl>;
+}
+
+export function IssueLinks({ issue }: { issue: ListedIssue }) {
+    if (!issue.editUrl && !issue.previewUrl) return <p className="text-sm text-muted-foreground">Not matched to an editable page on this site.</p>;
+    return <p className="flex flex-wrap gap-x-4 gap-y-1">
+        {issue.editUrl && <a className="inline-block min-h-6" href={issue.editUrl}>Edit page<span className="sr-only"> for issue {issue.id}</span></a>}
+        {issue.previewUrl && <a className="inline-block min-h-6" href={issue.previewUrl}>Preview locations<span className="sr-only"> for issue {issue.id}</span></a>}
+    </p>;
+}
+
+export function Disclosure({ label: title, children }: { label: string; children: ReactNode }) {
+    return <Collapsible className="space-y-3">
+        <CollapsibleTrigger asChild>
+            <Button type="button" variant="outline" className="group h-auto min-h-11 max-w-full justify-start py-2 text-left whitespace-normal">
+                <ChevronDownIcon aria-hidden="true" className="group-data-[state=open]:rotate-180" />{title}
+            </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="space-y-3">{children}</CollapsibleContent>
+    </Collapsible>;
+}
+
+export function CopyButton({ text, what }: { text: string; what: string }) {
+    const [status, setStatus] = useState('');
+    async function copy() {
+        setStatus('');
+        try {
+            await navigator.clipboard.writeText(text);
+            setStatus('Copied');
+        } catch {
+            setStatus('Copy failed. Select the text and copy it manually.');
+        }
+    }
+    return <div className="flex flex-wrap items-center gap-3">
+        <Button type="button" variant="outline" className="min-h-11" onClick={copy}>Copy<span className="sr-only"> {what}</span></Button>
+        <span role="status" className="text-sm">{status}</span>
+    </div>;
+}
+
+export function Report<T extends { items: unknown[] }>({ data, name, children }: {
+    data: { configured: boolean; links: { settings: string }; result: ReportData<T> | null };
+    name: string;
+    children: (report: NonNullable<NonNullable<ReportData<T>['data']>['report']>) => ReactNode;
+}) {
+    if (!data.configured || !data.result) return <NotConfigured settingsUrl={data.links.settings} />;
+    const { attempt, report } = data.result.data ?? { attempt: null, report: null };
+    const generating = attempt?.status === 'pending' || attempt?.status === 'processing';
+    return <>
+        <ResultStatus result={data.result} />
+        {generating && <Message>A new {name} report is being generated in a11yengine.{report ? ' The previous report is shown below.' : ''}</Message>}
+        {attempt?.status === 'failed' && <Message error>The latest {name} generation failed. Try again in a11yengine.{report ? ' The previous report is shown below.' : ''}</Message>}
+        {data.result.data && !report && !generating && attempt?.status !== 'failed' && <Message>No {name} report has been generated yet. Generate one in a11yengine.</Message>}
+        {report && <>
+            {report.generated_at && <p className="text-sm">Report generated: <time dateTime={report.generated_at}>{new Date(report.generated_at).toLocaleString()}</time>. It may not reflect changes made since then.</p>}
+            {report.truncated && <Message>Only the first {report.items.length} entries are shown. See a11yengine for the full report.</Message>}
+            {report.items.length ? children(report) : <p>This report has no recommendations. This does not confirm that the site is accessible.</p>}
+        </>}
+    </>;
+}
+
+export function Issues({ issues, caption, compact = false }: { issues: ListedIssue[]; caption: string; compact?: boolean }) {
+    const titles = ['Issue ID', 'Page URL', 'Rule', 'Severity', ...(compact ? ['Status'] : ['WCAG', 'Status', 'Description', 'First detected']), 'Actions'];
+    return <Table containerLabel={`Scrollable ${caption}`}>
+        <TableCaption>{caption}</TableCaption>
+        <TableHeader><TableRow>{titles.map(title => <TableHead key={title} scope="col">{title}</TableHead>)}</TableRow></TableHeader>
+        <TableBody>{issues.map(issue => <TableRow key={issue.id}>
+            <TableHead scope="row" className="font-normal">{issue.id}</TableHead>
+            <TableCell className="min-w-48 max-w-64 whitespace-normal break-all">{issue.page_url}</TableCell><TableCell>{issue.rule_key}</TableCell>
+            <TableCell><Badge variant="secondary">{issue.severity}</Badge></TableCell>
+            {!compact && <TableCell>{issue.wcag_criteria || 'Not available'}</TableCell>}
+            <TableCell>{label(issue.status)}</TableCell>
+            {!compact && <><TableCell className="min-w-48 max-w-96 whitespace-normal">{issue.description}</TableCell><TableCell>{issue.first_detected_at || 'Not available'}</TableCell></>}
+            <TableCell className="min-w-40 whitespace-normal"><IssueLinks issue={issue} /></TableCell>
         </TableRow>)}</TableBody>
     </Table>;
 }
