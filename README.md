@@ -61,6 +61,8 @@ From the plugin directory, run `php tests/run.php` and `php tests/update-checker
 
 The overview, page-editor panel, page-list column and finding preview use bundled React and shadcn components. Each view renders in an open shadow root so Tailwind and the plugin's design tokens do not restyle WordPress admin or the site's theme. The neutral palette and square corners match the Laravel application. The preview is non-modal and can be collapsed; it automatically collapses when focus returns to the underlying page.
 
+Use `css/admin.css` for plugin-specific WordPress admin styling outside the React shadow roots, such as the A11yEngine menu icon. It loads on admin screens for users with `manage_options`, since the plugin menu appears throughout admin. Keep selectors scoped to A11yEngine elements. This file is loaded directly and versioned by its modification time: save it and refresh the admin page; no rebuild is needed. `css/preview.css` handles frontend finding highlights, while `src/style.css` styles the React views and requires `npm run build`.
+
 PHP still enforces permissions, validates nonces and performs all A11yEngine API requests. Only view data and WordPress form nonces are sent to React; the stored API key is never included. Connection, property selection, refresh and scan actions submit asynchronously through authenticated WordPress AJAX handlers and update the mounted overview without reloading the admin page. Pending actions prevent duplicate submissions, results are announced and focused, and failed requests retain form entries. Requests are never automatically retried; a failed scan response may still mean a scan was queued. The original admin POST handlers remain available as a server-side fallback. Navigating to other WordPress screens or the page preview still uses normal navigation. JavaScript is required to use the views.
 
 To develop the UI:
@@ -73,5 +75,7 @@ npm test
 ```
 
 `npm run build` type-checks the source and generates `js/ui.js`, including React and the shadow-scoped stylesheet. Include that built file in every installation and version tag, along with the updater's `vendor` directory. WordPress installations do not need Node.js or a running Vite server. Do not include `node_modules` in the plugin ZIP.
+
+Shadcn Studio blocks use the `@ss-blocks` registry configured in `components.json`. Install a block with `npx shadcn@latest add @ss-blocks/dashboard-header-13` (use `npx.cmd` in Windows PowerShell). Licensed blocks require the `EMAIL` and `LICENSE_KEY` environment variables for your Shadcn Studio account, not your A11yEngine API key. Prefer process environment variables rather than credential files inside the WordPress web root; never commit credentials or include environment files in the plugin ZIP. Installing a block does not render it automatically: integrate it into the appropriate React view and rebuild with `npm run build`.
 
 Browser tests cover all views, keyboard highlighting, form contracts, CSS isolation, narrow layouts and automated accessibility checks. Verify the complete integration and caching behavior on a staging site.
