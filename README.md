@@ -59,6 +59,8 @@ The **a11yengine** menu contains:
 
 Issues, reports and scans link to the matching a11yengine screen. The issue list shows whether the latest page rescan still detected each issue, and the editor panel summarizes that above its table.
 
+For this latest-scan result, findings with the same rule and normalized page URL count as detected even if they belong to separate issue records. This does not merge those records.
+
 Administrators can change an issue's status (open, in progress, resolved, ignored or false positive) in the issue tables and on Risk Priorities: choose a status, then **Save**. Nothing is saved on selection alone. The change applies in a11yengine immediately and is logged against the API key, not the WordPress user. Resolved, ignored and false-positive issues drop off the active lists on the next page load; reopen them in a11yengine. This needs an app with the issue status route, and it lets any `wordpress`-scope key write statuses, so keep keys private.
 
 Nothing in your site's content is changed automatically. Cluster, priority and content reports are historical snapshots, so check each report date. A previous report stays available until a new one completes. Reports show at most 50 entries and say when more exist. AI suggestions need human review before use.

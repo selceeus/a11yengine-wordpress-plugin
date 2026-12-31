@@ -490,6 +490,21 @@ expect(count(array_filter($issues, function ($issue) use ($about) {
 expect(A11yEngine_WordPress::url_key('https://wordpress.example/about') !== A11yEngine_WordPress::url_key('https://wordpress.example/about/'), 'Trailing slashes must remain distinct.');
 expect(A11yEngine_WordPress::url_key('https://wordpress.example/%61bout/') !== A11yEngine_WordPress::url_key('https://wordpress.example/about/'), 'Encoded paths must remain distinct.');
 expect(A11yEngine_WordPress::url_key('https://user@wordpress.example/about/') === false, 'Credentials in URLs must be rejected.');
+$url_key_contract = [
+    ['https://SITE.test:443/About/?a=1#section', 'https://site.test:443/About/?a=1'],
+    ['http://SITE.test:80', 'http://site.test:80/'],
+    ['https://site.test/About/', 'https://site.test:443/About/'],
+    ['https://site.test/about/', 'https://site.test:443/about/'],
+    ['https://site.test/about', 'https://site.test:443/about'],
+    ['https://site.test/%61bout/', 'https://site.test:443/%61bout/'],
+    ['https://site.test/about/?lang=fr', 'https://site.test:443/about/?lang=fr'],
+    ['https://other.test/about/', 'https://other.test:443/about/'],
+    ['https://user@site.test/about/', false],
+    ['ftp://site.test/about/', false],
+];
+foreach ($url_key_contract as [$url, $expected]) {
+    expect(A11yEngine_WordPress::url_key($url) === $expected, 'URL normalization must match the app contract: '.$url);
+}
 expect(is_wp_error(A11yEngine_WordPress::origin('http://api.example')), 'HTTP origin must be rejected.');
 expect(is_wp_error(A11yEngine_WordPress::origin('https://api.example/path')), 'Origin paths must be rejected.');
 
