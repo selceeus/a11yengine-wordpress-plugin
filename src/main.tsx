@@ -4,7 +4,7 @@ import { StatusProvider } from '@/components/issue-status';
 import style from './style.css?inline';
 import type { Payload } from './types';
 import { Overview } from './views/overview';
-import { Page, Column } from './views/page';
+import { Page, Column, FrontendIssues, FrontendLauncher } from './views/page';
 import { Preview } from './views/preview';
 import { Settings } from './views/settings';
 import { IssuesScreen } from './views/issues';
@@ -13,7 +13,7 @@ import { Priorities } from './views/priorities';
 import { Content } from './views/content';
 import { Scans } from './views/scans';
 
-const views: Payload['view'][] = ['overview', 'settings', 'scans', 'issues', 'clusters', 'priorities', 'content', 'page', 'column', 'preview'];
+const views: Payload['view'][] = ['overview', 'settings', 'scans', 'issues', 'clusters', 'priorities', 'content', 'page', 'column', 'preview', 'frontend-issues', 'frontend-launcher'];
 
 class ViewBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
     state = { failed: false };
@@ -36,6 +36,8 @@ function View({ data, host }: { data: Payload; host: HTMLElement }) {
         case 'page': return <Page data={data} />;
         case 'column': return <Column data={data} />;
         case 'preview': return <Preview data={data} host={host} />;
+        case 'frontend-issues': return <FrontendIssues data={data} />;
+        case 'frontend-launcher': return <FrontendLauncher data={data} />;
     }
 }
 

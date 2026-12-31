@@ -22,7 +22,7 @@ export type ListedIssue = {
 export type UrlMismatch = { propertyUrl: string; siteUrl: string } | null;
 export type Links = Record<'overview' | 'issues' | 'clusters' | 'priorities' | 'content' | 'scans' | 'settings', string>;
 
-export type FormAction = 'connection' | 'property' | 'refresh' | 'scan' | 'generate' | 'webmcp';
+export type FormAction = 'connection' | 'property' | 'refresh' | 'scan' | 'generate' | 'webmcp' | 'placement';
 export type FormViewData = {
     view: 'overview' | 'settings' | 'scans';
     postUrl: string;
@@ -74,6 +74,7 @@ export type ScansData = FormViewData & {
 export type SettingsData = FormViewData & {
     view: 'settings';
     webmcpEnabled: boolean;
+    frontendPosition: 'left' | 'center' | 'right';
     properties: ReadResult<{ data: { id: number; name: string; base_url: string }[]; generated_at: string }> | null;
     diagnostics?: { checks: { label: string; ok: boolean; detail: string }[]; unmatched: string[] };
 };
@@ -178,6 +179,24 @@ export type PageData = {
     urlMismatch?: UrlMismatch;
 };
 export type ColumnData = { view: 'column'; message: string; total: number | null; editorUrl: string | null };
+export type FrontendIssuesData = {
+    view: 'frontend-issues';
+    issues: ReadResult<{ data: ListedIssue[]; meta: { page: number; total: number; last_page: number }; generated_at: string }>;
+    counts: ReadResult<{ data: { counts: Record<'total' | 'critical' | 'high' | 'medium' | 'low', number> }[]; generated_at: string }>;
+    previousUrl: string | null;
+    nextUrl: string | null;
+    closeUrl: string;
+    editorUrl: string | null;
+};
+export type FrontendLauncherData = {
+    view: 'frontend-launcher';
+    postId: number;
+    nonce: string;
+    ajaxUrl: string;
+    logoUrl: string;
+    position: 'left' | 'center' | 'right';
+    initialIssues?: Omit<FrontendIssuesData, 'view'> | null;
+};
 export type ElementContext = {
     blocks: Record<string, { name: string; title: string }>;
     blockEditUrl: string | null;
@@ -200,4 +219,4 @@ export type PreviewData = {
 };
 /** Present only for users who may change issue statuses. */
 export type StatusAction = { ajaxUrl: string; nonce: string };
-export type Payload = (OverviewData | SettingsData | ScansData | IssuesData | ClustersData | PrioritiesData | ContentData | PageData | ColumnData | PreviewData) & { statusAction?: StatusAction };
+export type Payload = (OverviewData | SettingsData | ScansData | IssuesData | ClustersData | PrioritiesData | ContentData | PageData | ColumnData | PreviewData | FrontendIssuesData | FrontendLauncherData) & { statusAction?: StatusAction };

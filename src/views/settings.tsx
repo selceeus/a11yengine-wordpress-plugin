@@ -19,6 +19,18 @@ export function Settings({ data: initialData }: { data: SettingsData }) {
                 <Button type="submit" className="min-h-11">Save connection</Button>
             </ActionForm>
         </Section>
+        <Section title="Frontend launcher" description="Choose where the A11yengine button appears for authorized editors on published pages. The WordPress toolbar button remains available.">
+            <ActionForm forms={forms} action="placement">
+                <fieldset className="space-y-2" key={forms.data.frontendPosition}>
+                    <legend className="font-medium">Launcher position</legend>
+                    {(['left', 'center', 'right'] as const).map(position => <div key={position} className="flex min-h-11 items-center gap-2">
+                        <input id={`a11ye-position-${position}`} name="position" type="radio" value={position} defaultChecked={forms.data.frontendPosition === position} required />
+                        <Label htmlFor={`a11ye-position-${position}`}>Bottom {position}</Label>
+                    </div>)}
+                </fieldset>
+                <Button type="submit" className="min-h-11">Save launcher position</Button>
+            </ActionForm>
+        </Section>
         <Section title="Permissions and activity">
             <p className="text-sm">Users with the WordPress manage_options capability can manage the connection, change issue statuses, request property scans, and generate analyses. Selecting a property does not restrict the API key to that property.</p>
             <p className="text-sm">After a property is selected, users can view results and previews for content they can edit. Rescanning a published page also requires edit_others_posts.</p>

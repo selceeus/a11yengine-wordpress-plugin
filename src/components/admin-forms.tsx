@@ -8,6 +8,7 @@ const actionLabels: Record<FormAction, string> = {
     scan: 'Requesting scan',
     generate: 'Requesting analysis',
     webmcp: 'Saving WebMCP setting',
+    placement: 'Saving launcher position',
 };
 
 const uncertain: Partial<Record<FormAction, string>> = {

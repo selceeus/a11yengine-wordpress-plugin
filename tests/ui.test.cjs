@@ -26,14 +26,336 @@ const issue = { id: 101, page_url: 'https://example.test/about/', rule_key: 'ima
 const links = Object.fromEntries(['overview', 'issues', 'clusters', 'priorities', 'content', 'scans', 'settings'].map(name => [name, `https://example.test/wp-admin/admin.php?page=a11yengine${name === 'overview' ? '' : `-${name}`}`]));
 const shared = {
     postUrl: 'https://example.test/wp-admin/admin-post.php', ajaxUrl: 'https://example.test/wp-admin/admin-ajax.php',
-    forms: { connection: 'connection-nonce', property: 'property-nonce', refresh: 'refresh-nonce', scan: 'scan-nonce', generate: 'generate-nonce', status: 'status-nonce', webmcp: 'webmcp-nonce' },
+    forms: { connection: 'connection-nonce', property: 'property-nonce', refresh: 'refresh-nonce', scan: 'scan-nonce', generate: 'generate-nonce', status: 'status-nonce', webmcp: 'webmcp-nonce', placement: 'placement-nonce' },
     connection: { origin: 'https://a11yengine.local', hasKey: true, propertyId: '7', propertySlug: 'example' },
     siteUrl: 'https://example.test/', links, notice: { message: 'Connection saved.', error: false },
 };
 const overview = { ...shared, view: 'overview', risk: result({ risk_score: null, snapshot_date: null, issue_counts: { high: 3, total: 3 }, generated_at: 'now' }) };
-const settings = { ...shared, view: 'settings', properties: result({ data: [{ id: 7, name: 'Example', base_url: 'https://example.test' }], generated_at: 'now' }) };
+const settings = { ...shared, view: 'settings', frontendPosition: 'right', properties: result({ data: [{ id: 7, name: 'Example', base_url: 'https://example.test' }], generated_at: 'now' }) };
 const pageView = { view: 'page', published: true, postId: 42, allUrl: links.issues, result: result({ data: [issue], meta: { total: 1 }, generated_at: 'now' }), priorities: null, clusters: null, content: null, freshness: null, rescan: null };
 const cors = { 'Access-Control-Allow-Origin': '*' };
+
+test('launcher opens a private non-modal overlay from either trigger and paginates safely', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+        const launcher = { view: 'frontend-launcher', postId: 42, nonce: 'page-nonce', ajaxUrl: shared.ajaxUrl, logoUrl: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"></svg>', position: 'right' };
+        const frontend = {
+            issues: result({ data: [issue], meta: { page: 1, total: 51, last_page: 2 }, generated_at: 'now' }),
+            counts: result({ data: [{ counts: { total: 51, critical: 1, high: 48, medium: 2, low: 0 } }], generated_at: 'now' }),
+            previousUrl: null, nextUrl: '/about/?page=2', closeUrl: '/about/', editorUrl: '/editor',
+        };
+        const requested = [];
+        let unavailable = false;
+        await page.route(shared.ajaxUrl, async route => {
+            const body = route.request().postData();
+            requested.push(body);
+            if (unavailable) {
+                await route.fulfill({ json: { success: true, data: { ...frontend, issues: { data: null, error: 'Issues unavailable.', staleError: null, fetchedAt: null } } }, headers: cors });
+            } else if (body.includes('name="page"\r\n\r\n2') && requested.length === 2) {
+                await route.fulfill({ status: 500, json: { success: false, data: { message: 'Temporary failure.' } }, headers: cors });
+            } else {
+                const second = body.includes('name="page"\r\n\r\n2');
+                await route.fulfill({ json: { success: true, data: second ? { ...frontend, issues: result({ ...frontend.issues.data, meta: { page: 2, total: 51, last_page: 2 } }), previousUrl: '/about/?page=1', nextUrl: null } : frontend }, headers: cors });
+            }
+        });
+        await load(page, [['a11ye-frontend-launcher', launcher]], '<main><h1>Page</h1><button id="under-panel" style="position:fixed;right:30px;bottom:120px">Page action</button></main>');
+        const floating = page.getByRole('button', { name: 'Open A11yengine page issues' });
+        await floating.waitFor();
+        assert.equal(requested.length, 0);
+        await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div id="wp-admin-bar-a11yengine-page-issues"><a href="/fallback">A11yengine</a></div>'));
+        const toolbar = page.locator('#wp-admin-bar-a11yengine-page-issues a');
+        await page.waitForFunction(() => document.querySelector('#wp-admin-bar-a11yengine-page-issues a')?.getAttribute('aria-haspopup') === 'dialog');
+        await toolbar.focus();
+        await toolbar.press('Enter');
+        const dialog = page.getByRole('dialog', { name: 'A11yengine page issues' });
+        await dialog.waitFor();
+        await page.getByText('51 active issues: 1 critical, 48 high, 2 medium, 0 low.').waitFor();
+        assert.match(requested[0], /name="_wpnonce"\r\n\r\npage-nonce/);
+        assert.match(requested[0], /name="post_id"\r\n\r\n42/);
+        assert.equal(await toolbar.getAttribute('aria-expanded'), 'true');
+        const bounds = await dialog.boundingBox();
+        assert.equal(bounds.width, 600);
+        assert.equal(bounds.height, 400);
+        await page.getByRole('button', { name: 'Next issues' }).click();
+        await page.getByRole('alert').filter({ hasText: 'Temporary failure.' }).waitFor();
+        await page.getByRole('button', { name: 'Try loading issues again' }).click();
+        await page.getByText('Page 2 of 2; 51 active issues.').waitFor();
+        assert.match(requested[2], /name="page"\r\n\r\n2/);
+        await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
+        const audit = await page.evaluate(() => window.axe.run(['#a11ye-frontend-launcher']));
+        assert.deepEqual(audit.violations.map(item => item.id), []);
+        await page.locator('#under-panel').focus();
+        assert.equal(await dialog.getAttribute('data-avoid-focus'), 'true');
+        assert.equal(await page.locator('#under-panel').evaluate(element => document.activeElement === element), true);
+        await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+        await page.waitForFunction(() => document.activeElement === document.querySelector('#wp-admin-bar-a11yengine-page-issues a'));
+        assert.equal(await toolbar.evaluate(element => document.activeElement === element), true);
+        await floating.focus();
+        await floating.press('Enter');
+        await dialog.waitFor();
+        await dialog.press('Escape');
+        await page.waitForFunction(() => {
+            const root = document.querySelector('#a11ye-frontend-launcher').shadowRoot;
+            return root.activeElement === root.querySelector('.a11ye-launcher');
+        });
+        assert.equal(await floating.evaluate(element => element.getRootNode().activeElement === element), true);
+        await page.waitForFunction(() => document.querySelector('#a11ye-frontend-launcher').shadowRoot.querySelector('.a11ye-launcher').getAttribute('aria-expanded') === 'false');
+        assert.equal(await floating.getAttribute('aria-expanded'), 'false');
+        await page.setViewportSize({ width: 320, height: 640 });
+        unavailable = true;
+        await floating.click();
+        const mobile = await dialog.boundingBox();
+        assert.ok(mobile.x >= 0 && mobile.x + mobile.width <= 320);
+        assert.ok(mobile.height <= 320);
+        await page.getByText('Issues unavailable.').waitFor();
+        await page.getByText('Page issue details are unavailable.').waitFor();
+    } finally {
+        await browser.close();
+    }
+});
+
+test('floating launcher follows each configured position', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+        for (const position of ['left', 'center', 'right']) {
+            await load(page, [['a11ye-frontend-launcher', { view: 'frontend-launcher', postId: 42, nonce: 'page-nonce', ajaxUrl: shared.ajaxUrl, logoUrl: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"></svg>', position }]]);
+            const button = page.getByRole('button', { name: 'Open A11yengine page issues' });
+            await button.waitFor();
+            const box = await button.boundingBox();
+            if (position === 'left') {
+                assert.equal(box.x, 16);
+                const style = await button.evaluate(element => {
+                    const css = getComputedStyle(element);
+                    return { position: css.position, zIndex: css.zIndex, bottom: css.bottom, background: css.backgroundColor, border: css.border, radius: css.borderRadius, display: css.display, placeItems: css.placeItems, shadow: css.boxShadow, width: css.width, height: css.height };
+                });
+                assert.deepEqual(style, { position: 'fixed', zIndex: '99998', bottom: '16px', background: 'rgb(255, 255, 255)', border: '2px solid rgb(255, 255, 255)', radius: '50%', display: 'grid', placeItems: 'center', shadow: 'rgba(0, 0, 0, 0.3) 1px 2px 4px 0px', width: '56px', height: '56px' });
+                await page.keyboard.press('Tab');
+                assert.equal(await button.evaluate(element => element.matches(':focus-visible')), true);
+                assert.deepEqual(await button.evaluate(element => {
+                    const css = getComputedStyle(element);
+                    return { outlineWidth: css.outlineWidth, outlineColor: css.outlineColor, shadow: css.boxShadow };
+                }), { outlineWidth: '2px', outlineColor: 'rgb(23, 23, 23)', shadow: 'rgb(23, 23, 23) 0px 0px 0px 6px' });
+            }
+            if (position === 'center') assert.equal(box.x + box.width / 2, 600);
+            if (position === 'right') assert.equal(box.x + box.width, 1184);
+        }
+    } finally {
+        await browser.close();
+    }
+});
+
+test('launcher toggles the dialog accessibly by pointer and keyboard', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        const frontend = {
+            issues: result({ data: [], meta: { page: 1, total: 0, last_page: 1 }, generated_at: 'now' }),
+            counts: result({ data: [{ counts: { total: 0, critical: 0, high: 0, medium: 0, low: 0 } }], generated_at: 'now' }),
+            previousUrl: null, nextUrl: null, closeUrl: '/about/', editorUrl: '/editor',
+        };
+        await page.route(shared.ajaxUrl, route => route.fulfill({ json: { success: true, data: frontend }, headers: cors }));
+        await load(page, [['a11ye-frontend-launcher', { view: 'frontend-launcher', postId: 42, nonce: 'page-nonce', ajaxUrl: shared.ajaxUrl, logoUrl: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"></svg>', position: 'right' }]], '<main><h1>Page</h1></main><div id="wp-admin-bar-a11yengine-page-issues"><a href="/fallback">A11yengine</a></div>');
+        const open = page.getByRole('button', { name: 'Open A11yengine page issues' });
+        const close = page.getByRole('button', { name: 'Close A11yengine page issues' });
+        const toolbar = page.locator('#wp-admin-bar-a11yengine-page-issues a');
+        await open.waitFor();
+        assert.equal(await open.getAttribute('aria-expanded'), 'false');
+        assert.equal(await open.locator('img').getAttribute('alt'), '');
+        await page.waitForFunction(() => document.querySelector('#wp-admin-bar-a11yengine-page-issues a')?.getAttribute('aria-haspopup') === 'dialog');
+        await toolbar.click();
+        const dialog = page.getByRole('dialog', { name: 'A11yengine page issues' });
+        await dialog.waitFor();
+        await close.waitFor();
+        assert.equal(await close.getAttribute('aria-expanded'), 'true');
+        assert.equal(await close.getAttribute('aria-controls'), 'a11ye-page-issues-dialog');
+        await close.click();
+        await open.waitFor();
+        assert.equal(await dialog.count(), 0);
+        assert.equal(await open.getAttribute('aria-expanded'), 'false');
+        assert.equal(await open.evaluate(element => element.getRootNode().activeElement === element), true);
+        await page.waitForFunction(() => document.querySelector('#wp-admin-bar-a11yengine-page-issues a').getAttribute('aria-expanded') === 'false');
+        await open.press('Space');
+        await close.waitFor();
+        assert.equal(await close.getAttribute('aria-expanded'), 'true');
+        assert.equal(await dialog.isVisible(), true);
+        await close.focus();
+        await close.press('Enter');
+        await open.waitFor();
+        assert.equal(await dialog.count(), 0);
+        assert.equal(await open.evaluate(element => element.getRootNode().activeElement === element), true);
+        await open.press('Enter');
+        await dialog.waitFor();
+        await dialog.press('Escape');
+        await open.waitFor();
+        assert.equal(await open.evaluate(element => element.getRootNode().activeElement === element), true);
+        await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
+        const audit = await page.evaluate(() => window.axe.run(['#a11ye-frontend-launcher']));
+        assert.deepEqual(audit.violations.map(item => item.id), []);
+    } finally {
+        await browser.close();
+    }
+});
+
+test('toolbar toggles the dialog and synchronizes both launchers', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        const frontend = {
+            issues: result({ data: [], meta: { page: 1, total: 0, last_page: 1 }, generated_at: 'now' }),
+            counts: result({ data: [{ counts: { total: 0, critical: 0, high: 0, medium: 0, low: 0 } }], generated_at: 'now' }),
+            previousUrl: null, nextUrl: null, closeUrl: '/about/', editorUrl: '/editor',
+        };
+        await page.route(shared.ajaxUrl, route => route.fulfill({ json: { success: true, data: frontend }, headers: cors }));
+        await load(page, [['a11ye-frontend-launcher', { view: 'frontend-launcher', postId: 42, nonce: 'page-nonce', ajaxUrl: shared.ajaxUrl, logoUrl: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"></svg>', position: 'right' }]], '<main><h1>Page</h1></main><div id="wp-admin-bar-a11yengine-page-issues"><a href="/fallback">A11yengine</a></div>');
+        const toolbar = page.locator('#wp-admin-bar-a11yengine-page-issues a');
+        const dialog = page.getByRole('dialog', { name: 'A11yengine page issues' });
+        const floatingOpen = page.getByRole('button', { name: 'Open A11yengine page issues' });
+        await page.waitForFunction(() => document.querySelector('#wp-admin-bar-a11yengine-page-issues a')?.getAttribute('aria-expanded') === 'false');
+        const originalUrl = page.url();
+
+        await toolbar.click();
+        await dialog.waitFor();
+        await page.waitForFunction(() => document.querySelector('#wp-admin-bar-a11yengine-page-issues a').getAttribute('aria-expanded') === 'true');
+        assert.equal(await page.getByRole('button', { name: 'Close A11yengine page issues' }).getAttribute('aria-expanded'), 'true');
+        await toolbar.click();
+        await floatingOpen.waitFor();
+        await page.waitForFunction(() => document.querySelector('#wp-admin-bar-a11yengine-page-issues a').getAttribute('aria-expanded') === 'false');
+        assert.equal(await dialog.count(), 0);
+        assert.equal(await toolbar.evaluate(element => document.activeElement === element), true);
+
+        await toolbar.press('Enter');
+        await dialog.waitFor();
+        await toolbar.focus();
+        await toolbar.press('Enter');
+        await floatingOpen.waitFor();
+        assert.equal(await dialog.count(), 0);
+        assert.equal(await toolbar.evaluate(element => document.activeElement === element), true);
+
+        await floatingOpen.click();
+        await dialog.waitFor();
+        await toolbar.click();
+        await floatingOpen.waitFor();
+        await page.waitForFunction(() => document.querySelector('#wp-admin-bar-a11yengine-page-issues a').getAttribute('aria-expanded') === 'false');
+        assert.equal(await toolbar.evaluate(element => document.activeElement === element), true);
+        assert.equal(page.url(), originalUrl);
+        assert.equal(await toolbar.getAttribute('href'), '/fallback');
+    } finally {
+        await browser.close();
+    }
+});
+
+test('private issues links open the overlay with their existing results', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        const initialIssues = {
+            issues: result({ data: [issue], meta: { page: 2, total: 51, last_page: 2 }, generated_at: 'now' }),
+            counts: result({ data: [{ counts: { total: 51, critical: 1, high: 48, medium: 2, low: 0 } }], generated_at: 'now' }),
+            previousUrl: '/about/?page=1', nextUrl: null, closeUrl: '/about/', editorUrl: '/editor',
+        };
+        let requests = 0;
+        await page.route(shared.ajaxUrl, route => { requests++; return route.abort(); });
+        await load(page, [['a11ye-frontend-launcher', { view: 'frontend-launcher', postId: 42, nonce: 'page-nonce', ajaxUrl: shared.ajaxUrl, logoUrl: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"></svg>', position: 'right', initialIssues }]], '<main><h1>Page</h1></main>');
+        const dialog = page.getByRole('dialog', { name: 'A11yengine page issues' });
+        await dialog.waitFor();
+        await dialog.getByText('Page 2 of 2; 51 active issues.').waitFor();
+        assert.equal(requests, 0);
+        await page.getByRole('button', { name: 'Close A11yengine page issues' }).press('Space');
+        const launcher = page.getByRole('button', { name: 'Open A11yengine page issues' });
+        await page.waitForFunction(() => {
+            const root = document.querySelector('#a11ye-frontend-launcher').shadowRoot;
+            return root.activeElement === root.querySelector('.a11ye-launcher');
+        });
+        assert.equal(await launcher.getAttribute('aria-expanded'), 'false');
+    } finally {
+        await browser.close();
+    }
+});
+
+test('frontend toolbar icon uses the requested width', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        await load(page, [], '<div id="wpadminbar"><img class="a11ye-toolbar-icon" alt="" width="20" height="20"></div>');
+        assert.equal(await page.locator('.a11ye-toolbar-icon').evaluate(element => getComputedStyle(element).width), '20px');
+        await page.addStyleTag({ content: 'html { font-size: 20px; }' });
+        assert.equal(await page.locator('.a11ye-toolbar-icon').evaluate(element => getComputedStyle(element).width), '25px');
+    } finally {
+        await browser.close();
+    }
+});
+
+test('launcher placement settings require an explicit save', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        await load(page, [['a11ye-settings', { ...settings, notice: null }]]);
+        const bottomRight = page.getByRole('radio', { name: 'Bottom right' });
+        await bottomRight.waitFor();
+        assert.equal(await bottomRight.isChecked(), true);
+        let requests = 0;
+        await page.route(shared.ajaxUrl, route => {
+            requests++;
+            return route.fulfill({ json: { success: true, data: { ...settings, frontendPosition: 'center', notice: { message: 'Launcher position saved.', error: false } } }, headers: cors });
+        });
+        await page.getByRole('radio', { name: 'Bottom center' }).check();
+        assert.equal(requests, 0);
+        const [request] = await Promise.all([page.waitForRequest(shared.ajaxUrl), page.getByRole('button', { name: 'Save launcher position' }).click()]);
+        assert.match(request.postData(), /name="_wpnonce"\r\n\r\nplacement-nonce/);
+        assert.match(request.postData(), /name="position"\r\n\r\ncenter/);
+        await page.getByText('Launcher position saved.').waitFor();
+    } finally {
+        await browser.close();
+    }
+});
+
+test('frontend issues panel presents paginated page-wide counts and errors accessibly', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ viewport: { width: 320, height: 640 } });
+        const frontend = {
+            view: 'frontend-issues',
+            issues: result({ data: [issue], meta: { page: 1, total: 51, last_page: 2 }, generated_at: 'now' }),
+            counts: result({ data: [{ counts: { total: 51, critical: 1, high: 48, medium: 2, low: 0 } }], generated_at: 'now' }),
+            previousUrl: null, nextUrl: '/about/?page=2', closeUrl: '/about/', editorUrl: '/wp-admin/post.php?post=42',
+        };
+        await load(page, [['a11ye-frontend-issues', frontend]]);
+        const heading = page.getByRole('heading', { name: 'Accessibility issues for this page' });
+        await heading.waitFor();
+        await heading.evaluate(element => new Promise(resolve => requestAnimationFrame(() => resolve())));
+        assert.equal(await heading.evaluate(element => element.getRootNode().activeElement === element), true);
+        await page.getByText('51 active issues: 1 critical, 48 high, 2 medium, 0 low.').waitFor();
+        assert.equal(await page.getByRole('link', { name: 'Next issues' }).getAttribute('href'), '/about/?page=2');
+        assert.equal(await page.getByRole('link', { name: 'Preview locations for issue 101' }).getAttribute('href'), issue.previewUrl);
+        assert.equal(await page.evaluate(() => window.injected), undefined);
+        assert.equal(await page.locator('#a11ye-frontend-issues').evaluate(host => host.scrollWidth <= document.documentElement.clientWidth), true);
+        await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
+        const audit = await page.evaluate(() => window.axe.run(['#a11ye-frontend-issues']));
+        assert.deepEqual(audit.violations, []);
+
+        await load(page, [['a11ye-frontend-issues', {
+            ...frontend,
+            issues: { data: null, error: 'Issues unavailable.', staleError: null, fetchedAt: null },
+            counts: { data: null, error: 'Counts unavailable.', staleError: null, fetchedAt: null },
+        }]]);
+        await page.getByText('Issues unavailable.').waitFor();
+        await page.getByText('Counts unavailable.').waitFor();
+        assert.equal(await page.getByText('No active issues matched this URL; coverage is unknown.').count(), 0);
+
+        await load(page, [['a11ye-frontend-issues', {
+            ...frontend,
+            issues: result({ data: [], meta: { page: 3, total: 51, last_page: 2 }, generated_at: 'now' }),
+            previousUrl: '/about/?page=2', nextUrl: null,
+        }]]);
+        await page.getByText('There are no issues on this results page.').waitFor();
+        assert.equal(await page.getByRole('link', { name: 'Previous issues' }).getAttribute('href'), '/about/?page=2');
+        assert.equal(await page.getByText('No active issues matched this URL; coverage is unknown.').count(), 0);
+    } finally {
+        await browser.close();
+    }
+});
 
 const linked = { ...issue, editUrl: '/wp-admin/post.php?post=42&action=edit#a11yengine-page' };
 const report = items => result({ attempt: { status: 'completed', requested_at: null }, report: { generated_at: '2026-12-01T00:00:00Z', truncated: false, ...items }, generated_at: 'now' });

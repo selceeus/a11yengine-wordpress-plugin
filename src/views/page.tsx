@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ClusterList, ContentList, Insight, PriorityList } from '@/components/insights';
-import { Issues, Message, MismatchWarning, ResultStatus, Section, formatDate } from '@/components/view-parts';
-import type { PageData, ColumnData, ListedIssue } from '@/types';
+import { IssueLinks, Issues, Message, MismatchWarning, ResultStatus, Section, formatDate } from '@/components/view-parts';
+import type { PageData, ColumnData, FrontendIssuesData, FrontendLauncherData, ListedIssue } from '@/types';
 import { WebMcpTools } from '@/components/webmcp-tools';
 
 type ScanPhase = 'idle' | 'pending' | 'running' | 'completed' | 'failed' | 'stalled';
@@ -203,4 +203,190 @@ export function Column({ data }: { data: ColumnData }) {
         <p>{data.message}</p>
         {data.editorUrl && <a href={data.editorUrl}>View accessibility details for this page</a>}
     </div>;
+}
+
+export function FrontendIssues({ data, onPageChange, overlay = false }: { data: Omit<FrontendIssuesData, 'view'>; onPageChange?: (page: number) => void; overlay?: boolean }) {
+    const heading = useRef<HTMLHeadingElement>(null);
+    useEffect(() => { if (!overlay) heading.current?.focus(); }, [overlay]);
+    const list = data.issues.data;
+    const counts = data.counts.data?.data[0]?.counts;
+    return <div className={overlay ? 'a11ye-content space-y-4' : 'a11ye-content mx-auto my-4 max-w-3xl space-y-4 border-2 border-foreground bg-background p-4'}>
+        {!overlay && <h2 ref={heading} tabIndex={-1} className="text-xl font-semibold">Accessibility issues for this page</h2>}
+        <p>Active issues matched to this page's published URL. Scan coverage is unknown.</p>
+        {!overlay && <p><a href={data.closeUrl}>Close page issues</a>{data.editorUrl && <> | <a href={data.editorUrl}>Open page accessibility editor</a></>}</p>}
+        {overlay && data.editorUrl && <p><a href={data.editorUrl}>Open page accessibility editor</a></p>}
+        <ResultStatus result={data.counts} />
+        {counts && <p>{counts.total} active {counts.total === 1 ? 'issue' : 'issues'}: {counts.critical} critical, {counts.high} high, {counts.medium} medium, {counts.low} low.</p>}
+        <ResultStatus result={data.issues} />
+        {list && (list.data.length ? <>
+            <p>Page {list.meta.page} of {list.meta.last_page}; {list.meta.total} active {list.meta.total === 1 ? 'issue' : 'issues'}.</p>
+            <ul className="list-inside list-disc space-y-4">{list.data.map(issue => <li key={issue.id} className="border-t pt-3">
+                <p className="font-semibold">{issue.rule_key} — {issue.severity}</p>
+                <p>{issue.description || 'No description available.'}</p>
+                <p>WCAG: {issue.wcag_criteria || 'Not available'}. Status: {issue.status.replace(/_/g, ' ')}.</p>
+                <IssueLinks issue={issue} />
+            </li>)}</ul>
+        </> : <p>{list.meta.total > 0 ? 'There are no issues on this results page.' : 'No active issues matched this URL; coverage is unknown.'}</p>)}
+        {list && (data.previousUrl || data.nextUrl) && <nav aria-label="Page issues pagination" className="flex flex-wrap gap-4">
+            {data.previousUrl && (onPageChange ? <button type="button" className="underline" onClick={() => onPageChange(list.meta.page - 1)}>Previous issues</button> : <a href={data.previousUrl}>Previous issues</a>)}
+            {data.nextUrl && (onPageChange ? <button type="button" className="underline" onClick={() => onPageChange(list.meta.page + 1)}>Next issues</button> : <a href={data.nextUrl}>Next issues</a>)}
+        </nav>}
+    </div>;
+}
+
+export function FrontendLauncher({ data }: { data: FrontendLauncherData }) {
+    const dialog = useRef<HTMLDialogElement>(null);
+    const heading = useRef<HTMLHeadingElement>(null);
+    const launcher = useRef<HTMLButtonElement>(null);
+    const trigger = useRef<HTMLElement | null>(null);
+    const controller = useRef<AbortController | null>(null);
+    const busyRef = useRef(false);
+    const requestedPage = useRef(1);
+    const [expanded, setExpanded] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [result, setResult] = useState<Omit<FrontendIssuesData, 'view'> | null>(null);
+    const [message, setMessage] = useState('');
+    const [error, setError] = useState('');
+
+    const load = useCallback(async (page: number) => {
+        if (busyRef.current) return;
+        const request = new AbortController();
+        requestedPage.current = page;
+        controller.current = request;
+        busyRef.current = true;
+        setBusy(true);
+        setError('');
+        setMessage('Loading page issues...');
+        try {
+            const body = new FormData();
+            body.set('action', 'a11yengine_frontend_issues');
+            body.set('post_id', String(data.postId));
+            body.set('_wpnonce', data.nonce);
+            body.set('page', String(page));
+            const response = await fetch(data.ajaxUrl, { method: 'POST', credentials: 'same-origin', body, redirect: 'error', headers: { Accept: 'application/json' }, signal: request.signal });
+            const reply: { success?: boolean; data?: Omit<FrontendIssuesData, 'view'> & { message?: string } } = await response.json();
+            if (!response.ok || reply.success !== true || !reply.data?.issues || !reply.data.counts) throw new Error(reply.data?.message || 'Page issues could not be loaded.');
+            setResult(reply.data);
+            setMessage(reply.data.issues.data ? `Page issues loaded, page ${reply.data.issues.data.meta.page} of ${reply.data.issues.data.meta.last_page}.` : 'Page issue details are unavailable.');
+            if (page > 1 || result) heading.current?.focus();
+        } catch (problem) {
+            if (!request.signal.aborted) {
+                setError(problem instanceof Error ? problem.message : 'Page issues could not be loaded.');
+                setMessage('');
+            }
+        } finally {
+            if (controller.current === request) {
+                controller.current = null;
+                busyRef.current = false;
+                setBusy(false);
+            }
+        }
+    }, [data.ajaxUrl, data.nonce, data.postId, result]);
+
+    const open = useCallback((origin: HTMLElement) => {
+        if (!dialog.current) return;
+        trigger.current = origin;
+        if (!dialog.current.open) {
+            dialog.current.show();
+            setExpanded(true);
+            setResult(null);
+            void load(1);
+        }
+        heading.current?.focus();
+    }, [load]);
+
+    const toggle = useCallback((origin: HTMLElement) => {
+        if (dialog.current?.open) {
+            trigger.current = origin;
+            dialog.current.close();
+        } else {
+            open(origin);
+        }
+    }, [open]);
+
+    useEffect(() => {
+        if (!data.initialIssues || !dialog.current || !launcher.current || dialog.current.open) return;
+        trigger.current = launcher.current;
+        setResult(data.initialIssues);
+        dialog.current.show();
+        setExpanded(true);
+        heading.current?.focus();
+    }, [data.initialIssues]);
+
+    useEffect(() => {
+        const findToolbar = () => document.querySelector<HTMLAnchorElement>('#wp-admin-bar-a11yengine-page-issues > a');
+        const updateToolbar = () => {
+            const toolbar = findToolbar();
+            if (!toolbar) return;
+            toolbar.setAttribute('aria-haspopup', 'dialog');
+            toolbar.setAttribute('aria-expanded', String(expanded));
+        };
+        const click = (event: MouseEvent) => {
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            const toolbar = findToolbar();
+            if (!toolbar || !(event.target instanceof Node) || !toolbar.contains(event.target)) return;
+            event.preventDefault();
+            toggle(toolbar);
+        };
+        const observer = new MutationObserver(updateToolbar);
+        observer.observe(document.documentElement, { childList: true, subtree: true });
+        updateToolbar();
+        document.addEventListener('click', click);
+        return () => {
+            observer.disconnect();
+            document.removeEventListener('click', click);
+            findToolbar()?.removeAttribute('aria-haspopup');
+            findToolbar()?.removeAttribute('aria-expanded');
+        };
+    }, [expanded, toggle]);
+
+    useEffect(() => () => controller.current?.abort(), []);
+
+    useEffect(() => {
+        const avoidFocusedContent = (event: FocusEvent) => {
+            const panel = dialog.current;
+            if (!panel?.open) return;
+            if (event.composedPath().includes(panel)) return;
+            if (!(event.target instanceof HTMLElement)) return;
+            delete panel.dataset.avoidFocus;
+            const target = event.target.getBoundingClientRect();
+            const box = panel.getBoundingClientRect();
+            if (target.width && target.height && target.left >= box.left && target.right <= box.right && target.top >= box.top && target.bottom <= box.bottom) {
+                panel.dataset.avoidFocus = 'true';
+            }
+        };
+        document.addEventListener('focusin', avoidFocusedContent);
+        return () => document.removeEventListener('focusin', avoidFocusedContent);
+    }, []);
+
+    function close() {
+        controller.current?.abort();
+        controller.current = null;
+        if (dialog.current) delete dialog.current.dataset.avoidFocus;
+        busyRef.current = false;
+        setBusy(false);
+        setExpanded(false);
+        trigger.current?.focus();
+    }
+
+    return <>
+        <button ref={launcher} type="button" className={`a11ye-launcher a11ye-launcher-${data.position}`} aria-label={`${expanded ? 'Close' : 'Open'} A11yengine page issues`} aria-haspopup="dialog" aria-controls="a11ye-page-issues-dialog" aria-expanded={expanded} onClick={event => toggle(event.currentTarget)}>
+            <img src={data.logoUrl} alt="" width="32" height="32" />
+        </button>
+        <dialog ref={dialog} id="a11ye-page-issues-dialog" aria-labelledby="a11ye-dialog-heading" className="a11ye-issues-dialog a11ye-content" onClose={close} onKeyDown={event => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                dialog.current?.close();
+            }
+        }}>
+            <div className="a11ye-dialog-header">
+                <h2 id="a11ye-dialog-heading" ref={heading} tabIndex={-1} className="text-xl font-semibold">A11yengine page issues</h2>
+                <button type="button" className="a11ye-dialog-close" onClick={() => dialog.current?.close()}>Close</button>
+            </div>
+            <p role="status" aria-atomic="true">{message}</p>
+            <p role="alert">{error}</p>
+            {error && <button type="button" onClick={() => void load(requestedPage.current)}>Try loading issues again</button>}
+            {result && <div aria-busy={busy}><FrontendIssues data={result} overlay onPageChange={page => void load(page)} /></div>}
+        </dialog>
+    </>;
 }
