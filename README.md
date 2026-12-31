@@ -1,6 +1,6 @@
 # A11yEngine for WordPress
 
-Standalone WordPress admin integration using the dedicated WordPress REST routes in a11yengine. It does not use MCP.
+Standalone WordPress admin integration using the dedicated WordPress REST routes in a11yengine. It also offers an optional experimental browser-side WebMCP integration.
 
 ## Installation
 
@@ -84,6 +84,14 @@ When a highlighted element maps to a single location, the preview also names the
 Classic editor content, theme templates and widgets are not identified. Position is inferred from the current page, so verify it before editing. Links never change content.
 
 **Settings** shows a diagnostics list, and pages with no matched issues warn when the selected property's address differs from the site's. Hosts are never rewritten.
+
+### Experimental WebMCP
+
+WebMCP is off by default. An administrator can enable it under **a11yengine > Settings > Experimental WebMCP**. Reload open editor tabs after enabling or disabling it. Disabling it immediately blocks further requests, including from already-open tabs.
+
+On a published page's editor screen, a supported browser assistant can read up to 50 matching active issues and up to 100 recorded findings per issue. WordPress checks the current user's permission to edit that page and requires a page-specific nonce on every request. Findings are limited to the exact normalized published permalink; the assistant cannot modify content through these tools. The server keeps the API key private. Issue descriptions, URLs and finding locations are shared with the assistant, which may send them to its provider.
+
+The feature requires a secure browser context and a browser with the experimental WebMCP API enabled. Support and setup may change as the API evolves; unsupported browsers keep the normal editor experience. Issue data can be stale and an empty result does not establish scan coverage. Results report truncation and, for cached issues, refresh errors.
 
 Read responses are cached for five minutes. If a refresh fails, available cached data (retained for up to one day) is explicitly labeled stale with the error. A 429 pauses requests according to `Retry-After`, or for 60 seconds when no usable header is supplied. Cache identity includes the site, deployment, key and property. The **Refresh data** button requests fresh data.
 

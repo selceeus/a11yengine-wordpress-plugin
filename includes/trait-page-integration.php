@@ -135,8 +135,15 @@ trait A11yEngine_Page_Integration {
 			'freshness' => null,
 			'rescan' => null,
 			'urlMismatch' => null,
+			'webmcp' => null,
 		);
 		if ( $published && self::property_selected() ) {
+			if ( self::webmcp_enabled() ) {
+				$data['webmcp'] = array(
+					'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+					'nonce' => wp_create_nonce( 'a11yengine_webmcp_read_' . $post->ID ),
+				);
+			}
 			$permalink = get_permalink( $post->ID );
 			$query = static function ( $args ) {
 				return http_build_query( $args, '', '&', PHP_QUERY_RFC3986 );

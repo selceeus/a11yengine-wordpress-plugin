@@ -24,6 +24,7 @@ require_once __DIR__ . '/includes/trait-element-mapping.php';
 require_once __DIR__ . '/includes/trait-diagnostics.php';
 require_once __DIR__ . '/includes/trait-preview.php';
 require_once __DIR__ . '/includes/trait-activity.php';
+require_once __DIR__ . '/includes/trait-webmcp.php';
 
 final class A11yEngine_WordPress {
 	use A11yEngine_Report_Validation;
@@ -38,9 +39,11 @@ final class A11yEngine_WordPress {
 	use A11yEngine_Diagnostics;
 	use A11yEngine_Preview;
 	use A11yEngine_Activity;
+	use A11yEngine_WebMcp;
 
 	const OPTION = 'a11yengine_connection';
 	const GENERATION = 'a11yengine_generation';
+	const WEBMCP_OPTION = 'a11yengine_webmcp_enabled';
 	const CACHE_TTL = 300;
 	const STALE_TTL = 86400;
 
@@ -60,6 +63,9 @@ final class A11yEngine_WordPress {
 		add_action( 'wp_ajax_a11yengine_scan', array( __CLASS__, 'scan' ) );
 		add_action( 'wp_ajax_a11yengine_page_scan', array( __CLASS__, 'page_scan' ) );
 		add_action( 'wp_ajax_a11yengine_issue_status', array( __CLASS__, 'issue_status' ) );
+		add_action( 'admin_post_a11yengine_webmcp', array( __CLASS__, 'save_webmcp' ) );
+		add_action( 'wp_ajax_a11yengine_webmcp', array( __CLASS__, 'save_webmcp' ) );
+		add_action( 'wp_ajax_a11yengine_webmcp_read', array( __CLASS__, 'webmcp_read' ) );
 		add_action( 'admin_post_a11yengine_generate', array( __CLASS__, 'generate_report' ) );
 		add_action( 'wp_ajax_a11yengine_generate', array( __CLASS__, 'generate_report' ) );
 		add_action( 'wp_ajax_a11yengine_status', array( __CLASS__, 'scan_status' ) );

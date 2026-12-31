@@ -56,6 +56,7 @@ trait A11yEngine_Admin_Overview {
 			'forms' => array(
 				'connection' => wp_create_nonce( 'a11yengine_connection' ),
 				'property' => wp_create_nonce( 'a11yengine_property' ),
+				'webmcp' => wp_create_nonce( 'a11yengine_webmcp' ),
 				'refresh' => wp_create_nonce( 'a11yengine_refresh' ),
 				'scan' => wp_create_nonce( 'a11yengine_scan' ),
 				'generate' => wp_create_nonce( 'a11yengine_generate' ),
@@ -96,6 +97,7 @@ trait A11yEngine_Admin_Overview {
 		return array_merge( self::form_data( 'settings', $notice ), array(
 			'properties' => $properties,
 			'diagnostics' => self::diagnostics( $properties ),
+			'webmcpEnabled' => self::webmcp_enabled(),
 		) );
 	}
 }

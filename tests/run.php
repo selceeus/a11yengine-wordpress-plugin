@@ -293,7 +293,7 @@ function wp_safe_redirect($url)
 }
 function get_post_status($id)
 {
-    return 'publish';
+    return $GLOBALS['post_status'] ?? 'publish';
 }
 function get_post_type($id)
 {
@@ -435,7 +435,7 @@ function view_data($html, $id)
     return json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR);
 }
 
-foreach (['admin_menu', 'admin_post_a11yengine_connection', 'admin_post_a11yengine_property', 'admin_post_a11yengine_refresh', 'admin_post_a11yengine_scan', 'admin_post_a11yengine_generate', 'wp_ajax_a11yengine_connection', 'wp_ajax_a11yengine_property', 'wp_ajax_a11yengine_refresh', 'wp_ajax_a11yengine_scan', 'wp_ajax_a11yengine_generate', 'wp_ajax_a11yengine_status', 'wp_ajax_a11yengine_page_scan', 'wp_ajax_a11yengine_issue_status', 'admin_init', 'admin_footer', 'add_meta_boxes', 'template_redirect'] as $hook) {
+foreach (['admin_menu', 'admin_post_a11yengine_connection', 'admin_post_a11yengine_property', 'admin_post_a11yengine_refresh', 'admin_post_a11yengine_scan', 'admin_post_a11yengine_generate', 'wp_ajax_a11yengine_connection', 'wp_ajax_a11yengine_property', 'wp_ajax_a11yengine_refresh', 'wp_ajax_a11yengine_scan', 'wp_ajax_a11yengine_generate', 'wp_ajax_a11yengine_status', 'wp_ajax_a11yengine_page_scan', 'wp_ajax_a11yengine_issue_status', 'admin_post_a11yengine_webmcp', 'wp_ajax_a11yengine_webmcp', 'wp_ajax_a11yengine_webmcp_read', 'admin_init', 'admin_footer', 'add_meta_boxes', 'template_redirect'] as $hook) {
     expect((bool) array_filter($GLOBALS['hooks'], function ($registered) use ($hook) {
         return $registered[0] === $hook && is_callable($registered[1]);
     }), 'Plugin hook must be registered with a callable callback: '.$hook);
@@ -538,6 +538,29 @@ expect(count($pageData['result']['data']['data']) === 2 && $pageData['published'
 expect(strpos($html, 'a11ye_issue=101') !== false && strpos($html, 'a11ye_nonce=') !== false, 'Page issues must offer a nonce-protected preview link.');
 expect($pageData['freshness'] === ['lastScanAt' => '2026-11-14T16:00:00Z', 'edited' => true, 'active' => false], 'Content edited after the last covering scan must be flagged.');
 expect($pageData['rescan']['nonce'] === wp_create_nonce('a11yengine_page_scan_42') && $pageData['allUrl'] !== null, 'Administrators can rescan the page and open its issue list.');
+expect($pageData['webmcp'] === null, 'WebMCP must be off by default.');
+
+$_POST = ['post_id' => '42', '_wpnonce' => wp_create_nonce('a11yengine_webmcp_read_42'), 'kind' => 'issues'];
+expect(ajax_response(['A11yEngine_WordPress', 'webmcp_read'])->status === 403, 'Disabled WebMCP must reject requests.');
+$GLOBALS['options'][A11yEngine_WordPress::WEBMCP_OPTION] = '1';
+$GLOBALS['edit_allowed'] = false;
+expect(ajax_response(['A11yEngine_WordPress', 'webmcp_read'])->status === 403, 'WebMCP requires permission to edit the page.');
+$GLOBALS['edit_allowed'] = true;
+$_POST['_wpnonce'] = wp_create_nonce('a11yengine_webmcp_read_43');
+expect(ajax_response(['A11yEngine_WordPress', 'webmcp_read'])->status === 403, 'WebMCP nonces are bound to a page.');
+$_POST['_wpnonce'] = wp_create_nonce('a11yengine_webmcp_read_42');
+$GLOBALS['post_status'] = 'draft';
+expect(ajax_response(['A11yEngine_WordPress', 'webmcp_read'])->status === 400, 'WebMCP must reject unpublished content.');
+unset($GLOBALS['post_status']);
+$webIssues = ajax_response(['A11yEngine_WordPress', 'webmcp_read']);
+expect($webIssues->data['success'] && count($webIssues->data['data']['issues']) === 2 && $webIssues->data['data']['coverage'] === 'unknown', 'WebMCP lists only the current page and identifies unknown coverage.');
+expect(strpos(json_encode($webIssues->data), 'secret') === false, 'WebMCP results must never expose the API key.');
+$enabledPage = view_data(screen_html(function () {
+    A11yEngine_WordPress::page_box(new WP_Post(42));
+}), 'a11ye-page-42');
+expect($enabledPage['webmcp']['nonce'] === wp_create_nonce('a11yengine_webmcp_read_42'), 'Enabled WebMCP provides a page-bound nonce.');
+unset($GLOBALS['options'][A11yEngine_WordPress::WEBMCP_OPTION]);
+expect(ajax_response(['A11yEngine_WordPress', 'webmcp_read'])->status === 403, 'Disabling WebMCP immediately blocks an existing page nonce.');
 
 $GLOBALS['denied_caps'] = ['manage_options', 'edit_others_posts'];
 $columns = A11yEngine_WordPress::page_columns([]);
@@ -655,6 +678,22 @@ $finding_payload = [
     'truncated' => false,
     'generated_at' => '2026-11-14T16:00:00Z',
 ];
+$GLOBALS['options'][A11yEngine_WordPress::WEBMCP_OPTION] = '1';
+$_POST = ['post_id' => '42', '_wpnonce' => wp_create_nonce('a11yengine_webmcp_read_42'), 'kind' => 'findings', 'issue_id' => '101'];
+$extraFields = $finding_payload;
+$extraFields['scan']['extra'] = 'private';
+$extraFields['data'][0]['extra'] = 'private';
+$GLOBALS['responses'][] = response(200, $extraFields);
+$webFindings = ajax_response(['A11yEngine_WordPress', 'webmcp_read']);
+expect($webFindings->data['success'] && $webFindings->data['data']['data'][0]['element_identifier'] === '#example', 'WebMCP returns recorded finding locations for this page.');
+expect(strpos(json_encode($webFindings->data), 'private') === false, 'WebMCP excludes unexpected finding and scan fields.');
+$GLOBALS['responses'][] = response(200, ['unexpected' => 'data']);
+expect(ajax_response(['A11yEngine_WordPress', 'webmcp_read'])->status === 400, 'Malformed findings must produce an error.');
+$wrongPage = $finding_payload;
+$wrongPage['page_url'] = 'https://other.example/about/';
+$GLOBALS['responses'][] = response(200, $wrongPage);
+expect(ajax_response(['A11yEngine_WordPress', 'webmcp_read'])->status === 403, 'WebMCP rejects findings for other pages.');
+unset($GLOBALS['options'][A11yEngine_WordPress::WEBMCP_OPTION]);
 $GLOBALS['responses'][] = response(200, $finding_payload);
 A11yEngine_WordPress::prepare_preview();
 $last = end($GLOBALS['requests']);
@@ -787,7 +826,7 @@ $GLOBALS['responses'][] = response(404, []);
 $missing = A11yEngine_WordPress::read('issue-list?per_page=50');
 expect(is_wp_error($missing) && strpos($missing->get_error_message(), 'not available') !== false, 'A missing property without cache must not become an empty list.');
 
-foreach (['save_connection' => 'connection', 'save_property' => 'property', 'refresh' => 'refresh', 'scan' => 'scan'] as $method => $action) {
+foreach (['save_connection' => 'connection', 'save_property' => 'property', 'refresh' => 'refresh', 'scan' => 'scan', 'save_webmcp' => 'webmcp'] as $method => $action) {
     $_POST = ['_wpnonce' => wp_create_nonce('a11yengine_'.$action)];
     $before = count($GLOBALS['requests']);
     $original = $GLOBALS['options'];
@@ -800,6 +839,14 @@ foreach (['save_connection' => 'connection', 'save_property' => 'property', 'ref
     expect($expired->status === 403 && strpos($expired->data['data']['message'], 'session has expired') !== false, 'AJAX actions require their own valid nonce.');
     expect($GLOBALS['options'] === $original && count($GLOBALS['requests']) === $before, 'Rejected AJAX actions must not change configuration or call the API.');
 }
+
+$GLOBALS['options'][A11yEngine_WordPress::OPTION] = [];
+$_POST = ['enabled' => '1', '_wpnonce' => wp_create_nonce('a11yengine_webmcp')];
+$enabled = ajax_response(['A11yEngine_WordPress', 'save_webmcp']);
+expect($enabled->data['success'] && $enabled->data['data']['webmcpEnabled'] === true, 'An administrator can enable WebMCP independently of the connection.');
+$_POST = ['_wpnonce' => wp_create_nonce('a11yengine_webmcp')];
+$disabled = ajax_response(['A11yEngine_WordPress', 'save_webmcp']);
+expect($disabled->data['success'] && $disabled->data['data']['webmcpEnabled'] === false, 'An administrator can disable WebMCP.');
 
 $GLOBALS['options'][A11yEngine_WordPress::OPTION] = [];
 foreach (array_keys($GLOBALS['options']) as $key) {

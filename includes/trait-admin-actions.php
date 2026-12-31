@@ -6,7 +6,7 @@ trait A11yEngine_Admin_Actions {
 	private static $screen = 'overview';
 
 	private static function authorize( $nonce ) {
-		self::$screen = in_array( $nonce, array( 'a11yengine_connection', 'a11yengine_property' ), true ) ? 'settings' : 'overview';
+		self::$screen = in_array( $nonce, array( 'a11yengine_connection', 'a11yengine_property', 'a11yengine_webmcp' ), true ) ? 'settings' : 'overview';
 		if ( $nonce === 'a11yengine_generate' || ( self::$screen === 'overview' && isset( $_POST['screen'] ) && $_POST['screen'] === 'scans' ) ) {
 			self::$screen = 'scans';
 		}

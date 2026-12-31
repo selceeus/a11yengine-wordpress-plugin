@@ -19,6 +19,18 @@ export function Settings({ data: initialData }: { data: SettingsData }) {
                 <Button type="submit" className="min-h-11">Save connection</Button>
             </ActionForm>
         </Section>
+        <Section title="Experimental WebMCP" description="Allow supported browser assistants to read accessibility issues and finding locations for the published page an authorized editor is editing. Your assistant may send this data to its provider. No content is changed.">
+            <ActionForm forms={forms} action="webmcp">
+                <div className="space-y-2">
+                    <div className="flex min-h-11 items-center gap-2">
+                        <input id="a11ye-webmcp" name="enabled" type="checkbox" value="1" defaultChecked={forms.data.webmcpEnabled} key={String(forms.data.webmcpEnabled)} aria-describedby="a11ye-webmcp-help" />
+                        <Label htmlFor="a11ye-webmcp">Enable WebMCP for editors</Label>
+                    </div>
+                    <p id="a11ye-webmcp-help" className="text-sm text-muted-foreground">Off by default. Requires a secure page and a browser with WebMCP enabled. Reload editor tabs after changing this setting.</p>
+                </div>
+                <Button type="submit" className="min-h-11">Save WebMCP setting</Button>
+            </ActionForm>
+        </Section>
         {properties && <Section title="Property selection" description={`Select the property whose base URL matches this site: ${siteUrl}. Selecting a property is not an API-key access boundary.`}>
             <ResultStatus result={properties} />
             {properties.data && <ActionForm forms={forms} action="property">

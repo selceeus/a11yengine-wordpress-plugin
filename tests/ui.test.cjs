@@ -26,7 +26,7 @@ const issue = { id: 101, page_url: 'https://example.test/about/', rule_key: 'ima
 const links = Object.fromEntries(['overview', 'issues', 'clusters', 'priorities', 'content', 'scans', 'settings'].map(name => [name, `https://example.test/wp-admin/admin.php?page=a11yengine${name === 'overview' ? '' : `-${name}`}`]));
 const shared = {
     postUrl: 'https://example.test/wp-admin/admin-post.php', ajaxUrl: 'https://example.test/wp-admin/admin-ajax.php',
-    forms: { connection: 'connection-nonce', property: 'property-nonce', refresh: 'refresh-nonce', scan: 'scan-nonce', generate: 'generate-nonce', status: 'status-nonce' },
+    forms: { connection: 'connection-nonce', property: 'property-nonce', refresh: 'refresh-nonce', scan: 'scan-nonce', generate: 'generate-nonce', status: 'status-nonce', webmcp: 'webmcp-nonce' },
     connection: { origin: 'https://a11yengine.local', hasKey: true, propertyId: '7', propertySlug: 'example' },
     siteUrl: 'https://example.test/', links, notice: { message: 'Connection saved.', error: false },
 };
@@ -43,6 +43,106 @@ const screens = {
     clusters: { view: 'clusters', configured: true, links, result: report({ issues_analyzed: 3, items: [{ name: 'Images without alternatives', suspected_component: 'Gallery', recommended_fix: 'Require alt text.', severity: 'high', priority: null, wcag_criteria: ['1.1.1'], notes: null, active_issue_count: 1, resolved_issue_count: 0, missing_issue_count: 0, active_page_count: 1, issues: [linked], issues_truncated: false }] }) },
     content: { view: 'content', configured: true, links, result: report({ pages_analyzed: 1, avg_reading_level: 'Grade 9', avg_reading_time_seconds: 60, reading_metrics: [{ page_url: linked.page_url, reading_level: 'Grade 9', reading_time: '1 min', word_count: 200 }], items: [{ page_url: linked.page_url, category: 'alt_text', issue_type: null, severity: 'high', wcag_criteria: '1.1.1', current_text: null, problem: 'Image lacks alt text.', suggestion: 'Describe the photo.', suggested_alt_text: 'Team at work', element_html: '<img src="team.jpg">', writer_note: null, developer_note: 'Add an alt attribute.', issue: linked, page: null }] }) },
 };
+
+test('WebMCP setting is keyboard operable and saves with its nonce', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        await load(page, [['a11ye-settings', { ...settings, webmcpEnabled: false, notice: null }]]);
+        const checkbox = page.getByRole('checkbox', { name: 'Enable WebMCP for editors' });
+        await checkbox.focus();
+        await checkbox.press('Space');
+        assert.equal(await checkbox.isChecked(), true);
+        await page.route(settings.ajaxUrl, route => route.fulfill({
+            json: { success: true, data: { ...settings, webmcpEnabled: true, notice: { message: 'WebMCP enabled.', error: false } } },
+            headers: cors,
+        }));
+        const [request] = await Promise.all([
+            page.waitForRequest(settings.ajaxUrl),
+            page.getByRole('button', { name: 'Save WebMCP setting' }).click(),
+        ]);
+        assert.match(request.postData(), /name="_wpnonce"\r\n\r\nwebmcp-nonce/);
+        assert.match(request.postData(), /name="enabled"\r\n\r\n1/);
+        await page.getByRole('status').filter({ hasText: 'WebMCP enabled.' }).waitFor();
+        assert.equal(await checkbox.isChecked(), true);
+    } finally {
+        await browser.close();
+    }
+});
+
+test('enabled WebMCP degrades gracefully when the browser lacks the API', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        await page.evaluate(() => Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true }));
+        const errors = [];
+        page.on('pageerror', error => errors.push(error.message));
+        await load(page, [['a11ye-page-42', { ...pageView, webmcp: { ajaxUrl: shared.ajaxUrl, nonce: 'page-nonce' } }]]);
+        await page.getByRole('heading', { name: 'Page accessibility' }).waitFor();
+        assert.deepEqual(errors, []);
+    } finally {
+        await browser.close();
+    }
+});
+
+test('WebMCP exposes page-scoped read-only tools only when configured', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        await page.evaluate(() => Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true }));
+        const mock = `<script>
+            window.registeredTools = {};
+            document.modelContext = {
+                registerTool(tool, options) {
+                    window.registeredTools[tool.name] = { tool, signal: options.signal };
+                    return Promise.resolve();
+                }
+            };
+        </script>`;
+        await load(page, [['a11ye-page-42', { ...pageView, webmcp: null }]], mock);
+        await page.getByRole('heading', { name: 'Page accessibility' }).waitFor();
+        assert.equal(await page.evaluate(() => Object.keys(window.registeredTools).length), 0);
+        await load(page, [['a11ye-page-42', { ...pageView, webmcp: { ajaxUrl: shared.ajaxUrl, nonce: 'page-nonce' } }]], mock);
+        await page.waitForFunction(() => Object.keys(window.registeredTools).length === 2);
+        const metadata = await page.evaluate(() => Object.values(window.registeredTools).map(({ tool, signal }) => ({
+            name: tool.name, annotations: tool.annotations, schema: tool.inputSchema, aborted: signal.aborted,
+        })));
+        assert.deepEqual(metadata.map(item => item.name).sort(), ['a11yengine_get_issue_findings', 'a11yengine_get_page_issues']);
+        assert.ok(metadata.every(item => item.annotations.readOnlyHint && item.annotations.untrustedContentHint && !item.aborted));
+        assert.deepEqual(metadata.find(item => item.name.endsWith('findings')).schema.required, ['issueId']);
+        const requests = [];
+        await page.route(shared.ajaxUrl, route => {
+            requests.push(route.request().postData());
+            return route.fulfill({ json: { success: true, data: { issues: [], coverage: 'unknown' } }, headers: cors });
+        });
+        const invoke = (name, args) => page.evaluate(async ({ name, args }) => {
+            const result = await window.registeredTools[name].tool.execute(args, { signal: new AbortController().signal });
+            return JSON.parse(result.content[0].text);
+        }, { name, args });
+        assert.match((await invoke('a11yengine_get_issue_findings', { issueId: -1 })).error, /positive integer/);
+        assert.equal(requests.length, 0);
+        assert.equal((await invoke('a11yengine_get_page_issues', {})).data.coverage, 'unknown');
+        assert.match(requests[0], /name="post_id"\r\n\r\n42/);
+        assert.match(requests[0], /name="_wpnonce"\r\n\r\npage-nonce/);
+        await invoke('a11yengine_get_issue_findings', { issueId: 101 });
+        assert.match(requests[1], /name="issue_id"\r\n\r\n101/);
+        await page.unroute(shared.ajaxUrl);
+        await page.route(shared.ajaxUrl, route => route.fulfill({ status: 403, json: { success: false, data: { message: 'Permission denied.' } }, headers: cors }));
+        assert.equal((await invoke('a11yengine_get_page_issues', {})).error, 'Permission denied.');
+        assert.equal(await page.evaluate(async () => {
+            const controller = new AbortController();
+            controller.abort();
+            try {
+                await window.registeredTools.a11yengine_get_page_issues.tool.execute({}, { signal: controller.signal });
+                return false;
+            } catch {
+                return true;
+            }
+        }), true);
+    } finally {
+        await browser.close();
+    }
+});
 
 test('overview retains its branding without the example dashboard header', async () => {
     const browser = await chromium.launch();
@@ -185,11 +285,11 @@ test('overview actions update React state without navigation, block duplicate re
         await page.getByRole('status').filter({ hasText: 'Connection saved.' }).waitFor();
         assert.match(submitted[2], /name="_wpnonce"\r\n\r\nnext-connection/);
         assert.equal(await page.getByLabel('API key', { exact: true }).inputValue(), '');
-        await page.getByRole('checkbox').check();
+        await page.locator('#a11ye-overview').getByRole('checkbox').check();
         await page.getByRole('button', { name: 'Queue property scan' }).click();
         await page.getByRole('status').filter({ hasText: 'Scan 123 queued (pending).' }).waitFor();
         assert.match(submitted[3], /name="confirm_scan"\r\n\r\n1/);
-        assert.equal(await page.getByRole('checkbox').isChecked(), false);
+        assert.equal(await page.locator('#a11ye-overview').getByRole('checkbox').isChecked(), false);
         assert.equal(submitted.length, 4);
         assert.equal(page.url(), originalUrl);
         assert.equal(navigations, 0);
@@ -228,10 +328,10 @@ test('asynchronous errors are visible and focused without losing form entries or
         await page.getByRole('alert').filter({ hasText: 'Select a property from the available list.' }).waitFor();
         await page.getByRole('button', { name: 'Refresh data' }).click();
         await page.getByRole('alert').filter({ hasText: 'Your changes may have been saved.' }).waitFor();
-        await page.getByRole('checkbox').check();
+        await page.locator('#a11ye-overview').getByRole('checkbox').check();
         await page.getByRole('button', { name: 'Queue property scan' }).click();
         await page.getByRole('alert').filter({ hasText: 'The scan may nevertheless have been queued' }).waitFor();
-        assert.equal(await page.getByRole('checkbox').isChecked(), true);
+        assert.equal(await page.locator('#a11ye-overview').getByRole('checkbox').isChecked(), true);
         assert.equal(await page.getByRole('button', { name: 'Queue property scan' }).isEnabled(), true);
         assert.equal(requests, 4);
         await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });

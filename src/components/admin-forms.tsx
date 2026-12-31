@@ -7,6 +7,7 @@ const actionLabels: Record<FormAction, string> = {
     refresh: 'Refreshing data',
     scan: 'Requesting scan',
     generate: 'Requesting analysis',
+    webmcp: 'Saving WebMCP setting',
 };
 
 const uncertain: Partial<Record<FormAction, string>> = {

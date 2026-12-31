@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { ClusterList, ContentList, Insight, PriorityList } from '@/components/insights';
 import { Issues, Message, MismatchWarning, ResultStatus, Section, formatDate } from '@/components/view-parts';
 import type { PageData, ColumnData, ListedIssue } from '@/types';
+import { WebMcpTools } from '@/components/webmcp-tools';
 
 function Rescan({ rescan, postId }: { rescan: NonNullable<PageData['rescan']>; postId: number }) {
     const [state, setState] = useState<{ busy: boolean; done: boolean; error: boolean; message: string }>({ busy: false, done: false, error: false, message: '' });
@@ -45,7 +46,7 @@ function LatestPageScan({ issues }: { issues: ListedIssue[] }) {
 export function Page({ data }: { data: PageData }) {
     const list = data.result?.data;
     const { freshness } = data;
-    return <div className="a11ye-content py-4"><Section title="Page accessibility" description="Results reported for this page's exact URL. Scan coverage is unknown." level={3}>
+    return <div className="a11ye-content py-4">{data.webmcp && <WebMcpTools data={data} />}<Section title="Page accessibility" description="Results reported for this page's exact URL. Scan coverage is unknown." level={3}>
         {!data.published ? <p>No public permalink; coverage unknown.</p> : !data.result ? <p>Connect a11yengine and select a property to see issues for this page.</p> : <>
             <ResultStatus result={data.result} />
             <MismatchWarning mismatch={data.urlMismatch} />
