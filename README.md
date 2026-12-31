@@ -63,6 +63,8 @@ For this latest-scan result, findings with the same rule and normalized page URL
 
 Administrators can change an issue's status (open, in progress, resolved, ignored or false positive) in the issue tables and on Risk Priorities: choose a status, then **Save**. Nothing is saved on selection alone. The change applies in a11yengine immediately and is logged against the API key, not the WordPress user. Resolved, ignored and false-positive issues drop off the active lists on the next page load; reopen them in a11yengine. This needs an app with the issue status route, and it lets any `wordpress`-scope key write statuses, so keep keys private.
 
+The agency activity log identifies the API key for these status changes. The individual issue's activity history does not identify the WordPress user, and an unknown actor there should not be assumed to be a particular person or integration. WordPress capability checks apply to actions made through the plugin, not to requests made directly with the agency-wide API key.
+
 Nothing in your site's content is changed automatically. Cluster, priority and content reports are historical snapshots, so check each report date. A previous report stays available until a new one completes. Reports show at most 50 entries and say when more exist. AI suggestions need human review before use.
 
 While a scan or analysis is queued or running, the Scans screen checks for updates every 15 seconds in visible tabs. Automatic updates can be paused, and they stop after an error.

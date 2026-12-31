@@ -17,7 +17,12 @@ export function StatusProvider({ action, children }: { action?: StatusAction; ch
     return <StatusContext.Provider value={{ action, saved, setSaved }}>{children}</StatusContext.Provider>;
 }
 
-export function IssueStatus({ issue }: { issue: { id: number; status: string } }) {
+export function StatusHistoryNotice({ id }: { id: string }) {
+    const { action } = useContext(StatusContext);
+    return action ? <p id={id} className="text-sm">Status changes are logged in A11yEngine under the API key, not the individual WordPress user.</p> : null;
+}
+
+export function IssueStatus({ issue, historyDescriptionId }: { issue: { id: number; status: string }; historyDescriptionId: string }) {
     const { action, saved, setSaved } = useContext(StatusContext);
     const id = useId();
     const current = saved[issue.id] ?? issue.status;
@@ -54,7 +59,7 @@ export function IssueStatus({ issue }: { issue: { id: number; status: string } }
     return <div className="space-y-2">
         <Label htmlFor={id} className="sr-only">Status for issue {issue.id}</Label>
         <div className="flex flex-wrap items-center gap-2">
-            <NativeSelect id={id} className="h-11" value={selected} onChange={event => { setChoice(event.target.value); setState({ busy: false, error: false, message: '' }); }}>
+            <NativeSelect id={id} aria-describedby={historyDescriptionId} className="h-11" value={selected} onChange={event => { setChoice(event.target.value); setState({ busy: false, error: false, message: '' }); }}>
                 {Object.entries(statuses).map(([value, name]) => <NativeSelectOption key={value} value={value}>{name}</NativeSelectOption>)}
             </NativeSelect>
             <Button type="button" variant="outline" className="min-h-11 aria-disabled:opacity-50" aria-disabled={state.busy || selected === current} onClick={save}>Save<span className="sr-only"> status for issue {issue.id}</span></Button>

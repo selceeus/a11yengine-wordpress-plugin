@@ -19,6 +19,11 @@ export function Settings({ data: initialData }: { data: SettingsData }) {
                 <Button type="submit" className="min-h-11">Save connection</Button>
             </ActionForm>
         </Section>
+        <Section title="Permissions and activity">
+            <p className="text-sm">Users with the WordPress manage_options capability can manage the connection, change issue statuses, request property scans, and generate analyses. Selecting a property does not restrict the API key to that property.</p>
+            <p className="text-sm">After a property is selected, users can view results and previews for content they can edit. Rescanning a published page also requires edit_others_posts.</p>
+            <p className="text-sm">A11yEngine records WordPress status changes under the API key, not the individual WordPress user. Anyone holding a wordpress-scope API key can use its agency-wide API access independently of these WordPress permissions.</p>
+        </Section>
         <Section title="Experimental WebMCP" description="Allow supported browser assistants to read accessibility issues and finding locations for the published page an authorized editor is editing. Your assistant may send this data to its provider. No content is changed.">
             <ActionForm forms={forms} action="webmcp">
                 <div className="space-y-2">

@@ -183,7 +183,7 @@ export function Page({ data: initialData }: { data: PageData }) {
             {freshness?.active && <Message>A scan covering this page was queued or running when this page loaded. These results are from before it.</Message>}
             {freshness?.edited && <Message>Edited since the last scan; results may be outdated.</Message>}
             {freshness && <p className="text-sm">{freshness.lastScanAt ? `Last completed scan of this site or page: ${formatDate(freshness.lastScanAt)}.` : 'No completed scan of this site or page appears in recent history.'}</p>}
-            {data.rescan && <Rescan rescan={data.rescan} postId={data.postId} onResult={updateResults} />}
+            {data.rescan ? <Rescan rescan={data.rescan} postId={data.postId} onResult={updateResults} /> : <p className="text-sm">Rescanning this page requires permission to edit it and to edit others' posts.</p>}
             {list && (list.data.length ? <>
                 <p>{list.meta.total} active {list.meta.total === 1 ? 'issue' : 'issues'}{list.meta.total > list.data.length ? `; showing the first ${list.data.length}` : ''}.</p>
                 <LatestPageScan issues={list.data} />

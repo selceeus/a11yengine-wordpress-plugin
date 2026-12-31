@@ -44,6 +44,38 @@ const screens = {
     content: { view: 'content', configured: true, links, result: report({ pages_analyzed: 1, avg_reading_level: 'Grade 9', avg_reading_time_seconds: 60, reading_metrics: [{ page_url: linked.page_url, reading_level: 'Grade 9', reading_time: '1 min', word_count: 200 }], items: [{ page_url: linked.page_url, category: 'alt_text', issue_type: null, severity: 'high', wcag_criteria: '1.1.1', current_text: null, problem: 'Image lacks alt text.', suggestion: 'Describe the photo.', suggested_alt_text: 'Team at work', element_html: '<img src="team.jpg">', writer_note: null, developer_note: 'Add an alt attribute.', issue: linked, page: null }] }) },
 };
 
+test('permissions and status history explain the existing API key boundary', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        const action = { ajaxUrl: shared.ajaxUrl, nonce: 'status-change-nonce' };
+        await load(page, [
+            ['a11ye-settings', settings],
+            ['a11ye-issues', { ...screens.issues, statusAction: action }],
+            ['a11ye-priorities', { ...screens.priorities, statusAction: action }],
+            ['a11ye-page-42', pageView],
+        ]);
+        const permissions = page.locator('#a11ye-settings').locator('[data-slot="card"]').filter({ has: page.getByRole('heading', { name: 'Permissions and activity' }) });
+        await permissions.waitFor();
+        const text = await permissions.textContent();
+        assert.match(text, /manage_options.*change issue statuses/);
+        assert.match(text, /Rescanning a published page also requires edit_others_posts/);
+        assert.match(text, /under the API key, not the individual WordPress user/);
+        assert.match(text, /agency-wide API access independently of these WordPress permissions/);
+        const notice = 'Status changes are logged in A11yEngine under the API key, not the individual WordPress user.';
+        assert.equal(await page.locator('#a11ye-issues').getByText(notice).count(), 1);
+        assert.equal(await page.locator('#a11ye-priorities').getByText(notice).count(), 1);
+        assert.equal(await page.locator('#a11ye-page-42').getByText(notice).count(), 0);
+        for (const host of ['#a11ye-issues', '#a11ye-priorities']) {
+            const select = page.locator(host).getByRole('combobox', { name: 'Status for issue 101' });
+            assert.equal(await select.evaluate(element => element.getRootNode().getElementById(element.getAttribute('aria-describedby'))?.textContent), notice);
+        }
+        await page.locator('#a11ye-page-42').getByText("Rescanning this page requires permission to edit it and to edit others' posts.").waitFor();
+    } finally {
+        await browser.close();
+    }
+});
+
 test('WebMCP setting is keyboard operable and saves with its nonce', async () => {
     const browser = await chromium.launch();
     try {

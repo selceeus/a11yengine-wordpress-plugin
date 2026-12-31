@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { ChevronDownIcon } from 'lucide-react';
-import { IssueStatus } from '@/components/issue-status';
+import { IssueStatus, StatusHistoryNotice } from '@/components/issue-status';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -111,9 +111,10 @@ export function Report<T extends { items: unknown[] }>({ data, name, children }:
 }
 
 export function Issues({ issues, caption, compact = false }: { issues: ListedIssue[]; caption: string; compact?: boolean }) {
+    const historyDescriptionId = useId();
     const checked = !compact && issues.some(issue => issue.last_check !== undefined);
     const titles = ['Issue ID', 'Page URL', 'Rule', 'Severity', ...(compact ? ['Status'] : ['WCAG', 'Status', 'Description', 'First detected']), ...(checked ? ['Latest page scan'] : []), 'Actions'];
-    return <><Table containerLabel={`Scrollable ${caption}`}>
+    return <><StatusHistoryNotice id={historyDescriptionId} /><Table containerLabel={`Scrollable ${caption}`}>
         <TableCaption>{caption}</TableCaption>
         <TableHeader><TableRow>{titles.map(title => <TableHead key={title} scope="col">{title}</TableHead>)}</TableRow></TableHeader>
         <TableBody>{issues.map(issue => <TableRow key={issue.id}>
@@ -121,7 +122,7 @@ export function Issues({ issues, caption, compact = false }: { issues: ListedIss
             <TableCell className="min-w-48 max-w-64 whitespace-normal break-all">{issue.page_url}</TableCell><TableCell>{issue.rule_key}</TableCell>
             <TableCell><Badge variant="secondary">{issue.severity}</Badge></TableCell>
             {!compact && <TableCell>{issue.wcag_criteria || 'Not available'}</TableCell>}
-            <TableCell><IssueStatus issue={issue} /></TableCell>
+            <TableCell><IssueStatus issue={issue} historyDescriptionId={historyDescriptionId} /></TableCell>
             {!compact && <><TableCell className="min-w-48 max-w-96 whitespace-normal">{issue.description}</TableCell><TableCell>{issue.first_detected_at || 'Not available'}</TableCell></>}
             {checked && <TableCell className="min-w-40 whitespace-normal">{lastCheck(issue.last_check)}</TableCell>}
             <TableCell className="min-w-40 whitespace-normal"><IssueLinks issue={issue} /></TableCell>
