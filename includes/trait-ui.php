@@ -21,7 +21,7 @@ trait A11yEngine_Ui {
 	}
 
 	private static function render_data( $view, $data, $id ) {
-		if ( ! in_array( $view, array( 'column', 'preview' ), true ) && current_user_can( 'manage_options' ) ) {
+		if ( ! in_array( $view, array( 'column', 'preview', 'frontend-issues', 'frontend-launcher' ), true ) && current_user_can( 'manage_options' ) ) {
 			$data['statusAction'] = array(
 				'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 				'nonce'   => wp_create_nonce( 'a11yengine_issue_status' ),

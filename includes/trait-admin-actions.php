@@ -6,7 +6,7 @@ trait A11yEngine_Admin_Actions {
 	private static $screen = 'overview';
 
 	private static function authorize( $nonce ) {
-		self::$screen = in_array( $nonce, array( 'a11yengine_connection', 'a11yengine_property', 'a11yengine_webmcp' ), true ) ? 'settings' : 'overview';
+		self::$screen = in_array( $nonce, array( 'a11yengine_connection', 'a11yengine_property', 'a11yengine_webmcp', 'a11yengine_placement' ), true ) ? 'settings' : 'overview';
 		if ( $nonce === 'a11yengine_generate' || ( self::$screen === 'overview' && isset( $_POST['screen'] ) && $_POST['screen'] === 'scans' ) ) {
 			self::$screen = 'scans';
 		}
@@ -23,6 +23,16 @@ trait A11yEngine_Admin_Actions {
 			return;
 		}
 		check_admin_referer( $nonce );
+	}
+
+	public static function save_frontend_position() {
+		self::authorize( 'a11yengine_placement' );
+		$position = isset( $_POST['position'] ) && is_string( $_POST['position'] ) ? wp_unslash( $_POST['position'] ) : '';
+		if ( ! in_array( $position, array( 'left', 'center', 'right' ), true ) ) {
+			self::notice_and_redirect( 'Choose a valid launcher position.', true );
+		}
+		update_option( self::FRONTEND_POSITION_OPTION, $position, false );
+		self::notice_and_redirect( 'Launcher position saved.' );
 	}
 
 	private static function notice_and_redirect( $message, $error = false ) {

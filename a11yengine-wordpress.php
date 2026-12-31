@@ -44,10 +44,12 @@ final class A11yEngine_WordPress {
 	const OPTION = 'a11yengine_connection';
 	const GENERATION = 'a11yengine_generation';
 	const WEBMCP_OPTION = 'a11yengine_webmcp_enabled';
+	const FRONTEND_POSITION_OPTION = 'a11yengine_frontend_position';
 	const CACHE_TTL = 300;
 	const STALE_TTL = 86400;
 
 	private static $preview = null;
+	private static $frontend_issues = null;
 
 	public static function register() {
 		add_action( 'plugins_loaded', array( __CLASS__, 'init_updates' ) );
@@ -67,6 +69,9 @@ final class A11yEngine_WordPress {
 		add_action( 'admin_post_a11yengine_webmcp', array( __CLASS__, 'save_webmcp' ) );
 		add_action( 'wp_ajax_a11yengine_webmcp', array( __CLASS__, 'save_webmcp' ) );
 		add_action( 'wp_ajax_a11yengine_webmcp_read', array( __CLASS__, 'webmcp_read' ) );
+		add_action( 'admin_post_a11yengine_placement', array( __CLASS__, 'save_frontend_position' ) );
+		add_action( 'wp_ajax_a11yengine_placement', array( __CLASS__, 'save_frontend_position' ) );
+		add_action( 'wp_ajax_a11yengine_frontend_issues', array( __CLASS__, 'frontend_issues_ajax' ) );
 		add_action( 'admin_post_a11yengine_generate', array( __CLASS__, 'generate_report' ) );
 		add_action( 'wp_ajax_a11yengine_generate', array( __CLASS__, 'generate_report' ) );
 		add_action( 'wp_ajax_a11yengine_status', array( __CLASS__, 'scan_status' ) );
@@ -74,6 +79,9 @@ final class A11yEngine_WordPress {
 		add_action( 'admin_footer', array( __CLASS__, 'render_column_data' ) );
 		add_action( 'add_meta_boxes', array( __CLASS__, 'add_page_box' ), 10, 2 );
 		add_action( 'template_redirect', array( __CLASS__, 'prepare_preview' ) );
+		add_action( 'template_redirect', array( __CLASS__, 'prepare_frontend_issues' ) );
+		add_action( 'template_redirect', array( __CLASS__, 'prepare_frontend_launcher' ) );
+		add_action( 'admin_bar_menu', array( __CLASS__, 'frontend_issues_toolbar' ), 100 );
 		add_action( 'enqueue_block_editor_assets', array( __CLASS__, 'enqueue_block_selector' ) );
 		add_action( 'elementor/editor/after_enqueue_scripts', array( __CLASS__, 'enqueue_elementor_selector' ) );
 	}

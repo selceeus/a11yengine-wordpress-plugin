@@ -243,7 +243,11 @@ function serialize_block($block)
 }
 function is_singular($types)
 {
-    return true;
+    return $GLOBALS['is_singular'] ?? true;
+}
+function is_admin()
+{
+    return $GLOBALS['is_admin'] ?? false;
 }
 function check_admin_referer($action)
 {
@@ -297,7 +301,7 @@ function get_post_status($id)
 }
 function get_post_type($id)
 {
-    return 'page';
+    return $GLOBALS['post_type'] ?? 'page';
 }
 function url_to_postid($url)
 {
@@ -435,7 +439,7 @@ function view_data($html, $id)
     return json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR);
 }
 
-foreach (['admin_menu', 'admin_post_a11yengine_connection', 'admin_post_a11yengine_property', 'admin_post_a11yengine_refresh', 'admin_post_a11yengine_scan', 'admin_post_a11yengine_generate', 'wp_ajax_a11yengine_connection', 'wp_ajax_a11yengine_property', 'wp_ajax_a11yengine_refresh', 'wp_ajax_a11yengine_scan', 'wp_ajax_a11yengine_generate', 'wp_ajax_a11yengine_status', 'wp_ajax_a11yengine_page_scan', 'wp_ajax_a11yengine_page_scan_status', 'wp_ajax_a11yengine_issue_status', 'admin_post_a11yengine_webmcp', 'wp_ajax_a11yengine_webmcp', 'wp_ajax_a11yengine_webmcp_read', 'admin_init', 'admin_footer', 'add_meta_boxes', 'template_redirect'] as $hook) {
+foreach (['admin_menu', 'admin_post_a11yengine_connection', 'admin_post_a11yengine_property', 'admin_post_a11yengine_refresh', 'admin_post_a11yengine_scan', 'admin_post_a11yengine_generate', 'wp_ajax_a11yengine_connection', 'wp_ajax_a11yengine_property', 'wp_ajax_a11yengine_refresh', 'wp_ajax_a11yengine_scan', 'wp_ajax_a11yengine_generate', 'wp_ajax_a11yengine_status', 'wp_ajax_a11yengine_page_scan', 'wp_ajax_a11yengine_page_scan_status', 'wp_ajax_a11yengine_issue_status', 'admin_post_a11yengine_webmcp', 'wp_ajax_a11yengine_webmcp', 'wp_ajax_a11yengine_webmcp_read', 'admin_post_a11yengine_placement', 'wp_ajax_a11yengine_placement', 'wp_ajax_a11yengine_frontend_issues', 'admin_init', 'admin_footer', 'add_meta_boxes', 'template_redirect'] as $hook) {
     expect((bool) array_filter($GLOBALS['hooks'], function ($registered) use ($hook) {
         return $registered[0] === $hook && is_callable($registered[1]);
     }), 'Plugin hook must be registered with a callable callback: '.$hook);
@@ -701,6 +705,118 @@ expect(strpos(end($GLOBALS['requests'])[0], '/issue-list?page=2&per_page=20&sear
 expect(strpos($issuesData['prevUrl'], 'paged=1') !== false && strpos($issuesData['nextUrl'], 'a11ye_search=alt%20text&severity=high&paged=3') !== false, 'Pagination links must preserve filters.');
 $_GET = [];
 
+class TestAdminBar
+{
+    public $nodes = [];
+
+    public function add_node($node)
+    {
+        $this->nodes[] = $node;
+    }
+}
+$bar = new TestAdminBar;
+A11yEngine_WordPress::frontend_issues_toolbar($bar);
+expect(count($bar->nodes) === 1 && strpos($bar->nodes[0]['href'], 'a11ye_page_issues=') !== false, 'Editors need a nonce-protected frontend toolbar link.');
+expect(strpos($bar->nodes[0]['title'], 'A11yengine') !== false && strpos($bar->nodes[0]['title'], 'favicon.svg') !== false, 'The toolbar uses the plugin name and navigation icon.');
+$GLOBALS['edit_allowed'] = false;
+$bar = new TestAdminBar;
+A11yEngine_WordPress::frontend_issues_toolbar($bar);
+expect(count($bar->nodes) === 0, 'Users unable to edit the page must not see the toolbar link.');
+$GLOBALS['edit_allowed'] = true;
+$GLOBALS['post_status'] = 'draft';
+A11yEngine_WordPress::frontend_issues_toolbar($bar);
+expect(count($bar->nodes) === 0, 'Unpublished pages must not expose the toolbar link.');
+unset($GLOBALS['post_status']);
+$GLOBALS['is_admin'] = true;
+A11yEngine_WordPress::frontend_issues_toolbar($bar);
+expect(count($bar->nodes) === 0, 'The frontend toolbar link must not appear in the admin.');
+unset($GLOBALS['is_admin']);
+
+$before = count($GLOBALS['requests']);
+A11yEngine_WordPress::prepare_frontend_launcher();
+$launcher = screen_html(['A11yEngine_WordPress', 'render_frontend_launcher']);
+$launcherData = view_data($launcher, 'a11ye-frontend-launcher');
+expect($launcherData['position'] === 'right' && $launcherData['nonce'] === wp_create_nonce('a11yengine_page_issues_42'), 'The launcher defaults to bottom right and uses a page-bound nonce.');
+expect($launcherData['logoUrl'] === plugin_dir_url(A11YENGINE_WORDPRESS_FILE).'launcher-favicon.svg' && is_file(dirname(A11YENGINE_WORDPRESS_FILE).'/launcher-favicon.svg'), 'The launcher must use the bundled application favicon.');
+expect(! isset($launcherData['issues']) && ! isset($launcherData['counts']) && ! isset($launcherData['statusAction']) && strpos($launcher, 'secret') === false && count($GLOBALS['requests']) === $before, 'The ordinary page bootstrap must not fetch or expose private issue data.');
+$hookCount = count($GLOBALS['hooks']);
+$GLOBALS['edit_allowed'] = false;
+A11yEngine_WordPress::prepare_frontend_launcher();
+expect(count($GLOBALS['hooks']) === $hookCount, 'Users unable to edit the page must not receive the floating launcher.');
+$GLOBALS['edit_allowed'] = true;
+
+$_GET = ['a11ye_page_issues' => wp_create_nonce('a11yengine_page_issues_42'), 'a11ye_issue_page' => '2'];
+$before = count($GLOBALS['requests']);
+$GLOBALS['edit_allowed'] = false;
+try {
+    A11yEngine_WordPress::prepare_frontend_issues();
+    throw new Exception('Missing frontend page capability check');
+} catch (Denied $e) {
+    expect(count($GLOBALS['requests']) === $before, 'Unauthorized frontend requests must not fetch issues.');
+}
+$GLOBALS['edit_allowed'] = true;
+$_GET['a11ye_page_issues'] = 'wrong';
+try {
+    A11yEngine_WordPress::prepare_frontend_issues();
+    throw new Exception('Missing frontend page nonce check');
+} catch (Denied $e) {
+    expect(count($GLOBALS['requests']) === $before, 'Invalid frontend nonces must not fetch issues.');
+}
+$_GET['a11ye_page_issues'] = wp_create_nonce('a11yengine_page_issues_42');
+$_GET['a11ye_issue_page'] = '0';
+try {
+    A11yEngine_WordPress::prepare_frontend_issues();
+    throw new Exception('Missing frontend page number check');
+} catch (Denied $e) {
+    expect(count($GLOBALS['requests']) === $before, 'Invalid page numbers must not fetch issues.');
+}
+$_GET['a11ye_issue_page'] = '2';
+$GLOBALS['post_status'] = 'draft';
+try {
+    A11yEngine_WordPress::prepare_frontend_issues();
+    throw new Exception('Missing frontend published page check');
+} catch (Denied $e) {
+    expect(count($GLOBALS['requests']) === $before, 'Unpublished pages must not fetch issues.');
+}
+unset($GLOBALS['post_status']);
+$pageIssues = payload([$issues[0]]);
+$pageIssues['meta'] = ['page' => 2, 'per_page' => 50, 'total' => 101, 'last_page' => 3];
+$GLOBALS['responses'][] = response(200, $pageIssues);
+$GLOBALS['responses'][] = response(200, ['property' => ['id' => 7, 'slug' => 'example'], 'data' => [count_item('https://wordpress.example/about/', 101)], 'generated_at' => 'now']);
+A11yEngine_WordPress::prepare_frontend_issues();
+expect(strpos($GLOBALS['requests'][$before][0], 'issue-list?page=2&per_page=50&page_url=https%3A%2F%2Fwordpress.example%2Fabout%2F') !== false, 'Frontend issues must be scoped and paginated by permalink.');
+expect(strpos($GLOBALS['requests'][$before + 1][0], '/page-counts') !== false, 'Frontend totals must include all matching issues.');
+$hookCount = count($GLOBALS['hooks']);
+A11yEngine_WordPress::prepare_frontend_launcher();
+expect(count($GLOBALS['hooks']) === $hookCount + 1, 'The private fallback URL must also register the floating launcher.');
+$frontend = screen_html(['A11yEngine_WordPress', 'render_frontend_launcher']);
+$frontendData = view_data($frontend, 'a11ye-frontend-launcher')['initialIssues'];
+expect($frontendData['counts']['data']['data'][0]['counts']['high'] === 101 && strpos($frontendData['nextUrl'], 'a11ye_issue_page=3') !== false && strpos($frontendData['previousUrl'], 'a11ye_issue_page=1') !== false, 'Frontend must include severity counts and both pagination links.');
+expect(strpos($frontend, 'secret') === false && ! isset($frontendData['statusAction']) && ! empty($GLOBALS['no_cache']), 'Frontend issue data must remain private and read-only.');
+$_GET = [];
+
+$_POST = ['post_id' => '42', '_wpnonce' => wp_create_nonce('a11yengine_page_issues_42'), 'page' => '2'];
+$before = count($GLOBALS['requests']);
+$GLOBALS['edit_allowed'] = false;
+expect(ajax_response(['A11yEngine_WordPress', 'frontend_issues_ajax'])->status === 403, 'Frontend AJAX requires page edit permission.');
+$GLOBALS['edit_allowed'] = true;
+$_POST['_wpnonce'] = wp_create_nonce('a11yengine_page_issues_43');
+expect(ajax_response(['A11yEngine_WordPress', 'frontend_issues_ajax'])->status === 403, 'Frontend AJAX requires a nonce bound to this page.');
+$_POST['_wpnonce'] = wp_create_nonce('a11yengine_page_issues_42');
+$GLOBALS['post_status'] = 'draft';
+expect(ajax_response(['A11yEngine_WordPress', 'frontend_issues_ajax'])->status === 400, 'Frontend AJAX rejects unpublished pages.');
+unset($GLOBALS['post_status']);
+$GLOBALS['post_type'] = 'attachment';
+expect(ajax_response(['A11yEngine_WordPress', 'frontend_issues_ajax'])->status === 400, 'Frontend AJAX rejects unsupported post types.');
+unset($GLOBALS['post_type']);
+$_POST['page'] = '0';
+expect(ajax_response(['A11yEngine_WordPress', 'frontend_issues_ajax'])->status === 400, 'Frontend AJAX rejects invalid pagination.');
+expect(count($GLOBALS['requests']) === $before, 'Rejected frontend AJAX requests must not fetch private data.');
+$_POST['page'] = '2';
+$ajaxIssues = ajax_response(['A11yEngine_WordPress', 'frontend_issues_ajax']);
+expect($ajaxIssues->data['success'] && $ajaxIssues->data['data']['issues']['data']['meta']['page'] === 2 && ! empty($GLOBALS['no_cache']), 'Authorized frontend AJAX returns private page-scoped issues.');
+expect($ajaxIssues->data['data']['counts']['data']['data'][0]['counts']['high'] === 101, 'Frontend AJAX returns the page severity totals.');
+
 $_GET = ['a11ye_issue' => '101', 'a11ye_nonce' => wp_create_nonce('a11yengine_preview_42_101')];
 $GLOBALS['allowed'] = false;
 $before = count($GLOBALS['requests']);
@@ -887,7 +1003,7 @@ $GLOBALS['responses'][] = response(404, []);
 $missing = A11yEngine_WordPress::read('issue-list?per_page=50');
 expect(is_wp_error($missing) && strpos($missing->get_error_message(), 'not available') !== false, 'A missing property without cache must not become an empty list.');
 
-foreach (['save_connection' => 'connection', 'save_property' => 'property', 'refresh' => 'refresh', 'scan' => 'scan', 'save_webmcp' => 'webmcp'] as $method => $action) {
+foreach (['save_connection' => 'connection', 'save_property' => 'property', 'refresh' => 'refresh', 'scan' => 'scan', 'save_webmcp' => 'webmcp', 'save_frontend_position' => 'placement'] as $method => $action) {
     $_POST = ['_wpnonce' => wp_create_nonce('a11yengine_'.$action)];
     $before = count($GLOBALS['requests']);
     $original = $GLOBALS['options'];
@@ -908,6 +1024,16 @@ expect($enabled->data['success'] && $enabled->data['data']['webmcpEnabled'] === 
 $_POST = ['_wpnonce' => wp_create_nonce('a11yengine_webmcp')];
 $disabled = ajax_response(['A11yEngine_WordPress', 'save_webmcp']);
 expect($disabled->data['success'] && $disabled->data['data']['webmcpEnabled'] === false, 'An administrator can disable WebMCP.');
+
+foreach (['left', 'center', 'right'] as $position) {
+    $_POST = ['position' => $position, '_wpnonce' => wp_create_nonce('a11yengine_placement')];
+    $saved = ajax_response(['A11yEngine_WordPress', 'save_frontend_position']);
+    expect($saved->data['success'] && $saved->data['data']['frontendPosition'] === $position && $GLOBALS['options'][A11yEngine_WordPress::FRONTEND_POSITION_OPTION] === $position, 'Administrators can save each supported launcher position.');
+}
+$_POST['position'] = 'top';
+$invalid = ajax_response(['A11yEngine_WordPress', 'save_frontend_position']);
+expect($invalid->status === 400 && $GLOBALS['options'][A11yEngine_WordPress::FRONTEND_POSITION_OPTION] === 'right', 'Invalid positions must be rejected without changing the saved option.');
+unset($GLOBALS['options'][A11yEngine_WordPress::FRONTEND_POSITION_OPTION]);
 
 $GLOBALS['options'][A11yEngine_WordPress::OPTION] = [];
 foreach (array_keys($GLOBALS['options']) as $key) {
