@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ClusterList, ContentList, Insight, PriorityList } from '@/components/insights';
@@ -6,30 +6,156 @@ import { Issues, Message, MismatchWarning, ResultStatus, Section, formatDate } f
 import type { PageData, ColumnData, ListedIssue } from '@/types';
 import { WebMcpTools } from '@/components/webmcp-tools';
 
-function Rescan({ rescan, postId }: { rescan: NonNullable<PageData['rescan']>; postId: number }) {
-    const [state, setState] = useState<{ busy: boolean; done: boolean; error: boolean; message: string }>({ busy: false, done: false, error: false, message: '' });
+type ScanPhase = 'idle' | 'pending' | 'running' | 'completed' | 'failed' | 'stalled';
+type ScanUpdate = {
+    scanId: number;
+    status: 'pending' | 'running' | 'completed' | 'failed';
+    stalled: boolean;
+    result: PageData['result'];
+    freshness: PageData['freshness'];
+    refreshError: string | null;
+};
+
+function Rescan({ rescan, postId, onResult }: {
+    rescan: NonNullable<PageData['rescan']>;
+    postId: number;
+    onResult: (result: NonNullable<PageData['result']>, freshness: PageData['freshness']) => void;
+}) {
+    const [scanId, setScanId] = useState<number | null>(null);
+    const [phase, setPhase] = useState<ScanPhase>('idle');
+    const [busy, setBusy] = useState(false);
+    const [paused, setPaused] = useState(false);
+    const [message, setMessage] = useState('');
+    const [problem, setProblem] = useState(false);
+    const [hadProblem, setHadProblem] = useState(false);
+    const tracking = phase === 'pending' || phase === 'running';
+
+    useEffect(() => {
+        if (!scanId || !tracking || paused || problem) return;
+        let cancelled = false;
+        let inFlight = false;
+        let controller: AbortController | null = null;
+        let timer: ReturnType<typeof setTimeout>;
+
+        async function check() {
+            if (cancelled || document.hidden || inFlight) return;
+            inFlight = true;
+            controller = new AbortController();
+            let retry = true;
+            try {
+                const body = new FormData();
+                body.set('action', 'a11yengine_page_scan_status');
+                body.set('post_id', String(postId));
+                body.set('scan_id', String(scanId));
+                body.set('_wpnonce', rescan.nonce);
+                const response = await fetch(rescan.ajaxUrl, { method: 'POST', credentials: 'same-origin', body, redirect: 'error', headers: { Accept: 'application/json' }, signal: controller.signal });
+                const reply: { success?: boolean; data?: Partial<ScanUpdate> & { message?: string } } = await response.json();
+                if (!response.ok || reply.success !== true) throw new Error(reply.data?.message || 'The scan status could not be checked.');
+                const update = reply.data;
+                if (!update || update.scanId !== scanId || !['pending', 'running', 'completed', 'failed'].includes(update.status ?? '') || typeof update.stalled !== 'boolean') throw new Error('The scan status response was invalid.');
+                if (update.stalled) {
+                    retry = false;
+                    setPhase('stalled');
+                    setHadProblem(true);
+                    setMessage(`Scan ${scanId} appears stalled. Check its status again or start a new scan.`);
+                } else if (update.status === 'failed') {
+                    retry = false;
+                    setPhase('failed');
+                    setMessage(`Scan ${scanId} failed. Existing results have not changed. You can try another scan.`);
+                } else if (update.status === 'completed') {
+                    retry = false;
+                    setPhase('completed');
+                    if (update.refreshError || !update.result?.data) {
+                        setProblem(true);
+                        setHadProblem(true);
+                        setMessage(`Scan ${scanId} completed, but results could not be refreshed. Existing results remain visible. ${update.refreshError || 'The response was invalid.'}`);
+                    } else {
+                        onResult(update.result, update.freshness ?? null);
+                        setMessage(`Scan ${scanId} completed and the latest issues were refreshed. Coverage is unknown; not detected does not confirm a fix.`);
+                    }
+                } else {
+                    setPhase(update.status === 'running' ? 'running' : 'pending');
+                    setMessage(`Scan ${scanId} is ${update.status === 'running' ? 'running' : 'queued'}. Existing results remain visible.`);
+                }
+            } catch (error) {
+                if (!controller.signal.aborted && !cancelled) {
+                    retry = false;
+                    setProblem(true);
+                    setHadProblem(true);
+                    setMessage(error instanceof Error ? `Scan status could not be confirmed. ${error.message}` : 'Scan status could not be confirmed. Try checking again.');
+                }
+            } finally {
+                inFlight = false;
+                if (!cancelled && retry && !document.hidden) timer = setTimeout(check, 15000);
+            }
+        }
+
+        function visibilityChanged() {
+            clearTimeout(timer);
+            if (document.hidden) controller?.abort();
+            else if (!inFlight) void check();
+        }
+        document.addEventListener('visibilitychange', visibilityChanged);
+        void check();
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+            controller?.abort();
+            document.removeEventListener('visibilitychange', visibilityChanged);
+        };
+    }, [scanId, tracking, paused, problem, postId, rescan.ajaxUrl, rescan.nonce, onResult]);
+
     async function request() {
-        if (state.busy || state.done) return;
-        setState({ busy: true, done: false, error: false, message: 'Requesting scan...' });
+        if (busy || tracking) return;
+        setBusy(true);
+        setScanId(null);
+        setPhase('idle');
+        setProblem(false);
+        setHadProblem(false);
+        setMessage('Requesting scan...');
+        let rejection = '';
         try {
             const body = new FormData();
             body.set('action', 'a11yengine_page_scan');
             body.set('post_id', String(postId));
             body.set('_wpnonce', rescan.nonce);
             const response = await fetch(rescan.ajaxUrl, { method: 'POST', credentials: 'same-origin', body, redirect: 'error', headers: { Accept: 'application/json' } });
-            const result: { success?: boolean; data?: { message?: string } } | null = await response.json();
-            const message = result?.data?.message;
-            if (!message) throw new Error('Unexpected response.');
-            const success = result.success === true && response.ok;
-            setState({ busy: false, done: success, error: !success, message });
+            const result: { success?: boolean; data?: { message?: string; scanId?: number; status?: string } } | null = await response.json();
+            if (!response.ok || result?.success !== true) {
+                rejection = result?.data?.message || 'The scan request was rejected.';
+                throw new Error(rejection);
+            }
+            if (!Number.isSafeInteger(result.data?.scanId) || !result.data?.scanId || !['pending', 'running'].includes(result.data.status ?? '')) throw new Error('The scan request returned an invalid response.');
+            setScanId(result.data.scanId);
+            setPhase(result.data.status === 'running' ? 'running' : 'pending');
+            setPaused(false);
+            setMessage(result.data.message || `Scan ${result.data.scanId} queued.`);
         } catch {
-            setState({ busy: false, done: false, error: true, message: 'The scan request could not be confirmed. It may have been queued; reload the page to check before trying again.' });
+            setProblem(true);
+            setMessage(`${rejection ? `${rejection} ` : 'The scan request could not be confirmed. '}It may have been queued; check recent scans before trying again.`);
+        } finally {
+            setBusy(false);
         }
     }
+    function retry() {
+        if (!scanId || (!problem && phase !== 'stalled')) return;
+        setMessage(`Checking scan ${scanId} again...`);
+        setProblem(false);
+        setPaused(false);
+        setPhase('pending');
+    }
     return <div className="space-y-2">
-        <Button type="button" variant="outline" className="min-h-11" aria-disabled={state.busy || state.done} onClick={request}>Rescan this page</Button>
-        <p role="status" className="text-sm">{state.error ? '' : state.message}</p>
-        {state.error && <Message error>{state.message}</Message>}
+        <p className="text-sm">Scans check the published page, not unsaved changes.</p>
+        <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" className="min-h-11" aria-disabled={busy || tracking} onClick={request}>Rescan this page</Button>
+            {scanId !== null && <Button type="button" variant="outline" className="min-h-11" aria-disabled={!tracking || problem} onClick={() => {
+                if (!tracking || problem) return;
+                setPaused(!paused);
+                setMessage(!paused ? 'Automatic scan updates paused.' : `Automatic updates resumed for scan ${scanId}.`);
+            }}>{!tracking || problem ? 'Automatic updates stopped' : paused ? 'Resume automatic updates' : 'Pause automatic updates'}</Button>}
+            {(hadProblem || phase === 'stalled') && <Button type="button" variant="outline" className="min-h-11" aria-disabled={!problem && phase !== 'stalled'} onClick={retry}>Check scan status again</Button>}
+        </div>
+        <p role="status" className={problem ? 'text-sm text-destructive' : 'text-sm'}>{message}</p>
     </div>;
 }
 
@@ -43,17 +169,21 @@ function LatestPageScan({ issues }: { issues: ListedIssue[] }) {
         : 'Latest page scan: none has checked these issues yet.'}</p>;
 }
 
-export function Page({ data }: { data: PageData }) {
+export function Page({ data: initialData }: { data: PageData }) {
+    const [data, setData] = useState(initialData);
+    const updateResults = useCallback((result: NonNullable<PageData['result']>, freshness: PageData['freshness']) => {
+        setData(previous => ({ ...previous, result, freshness }));
+    }, []);
     const list = data.result?.data;
     const { freshness } = data;
     return <div className="a11ye-content py-4">{data.webmcp && <WebMcpTools data={data} />}<Section title="Page accessibility" description="Results reported for this page's exact URL. Scan coverage is unknown." level={3}>
         {!data.published ? <p>No public permalink; coverage unknown.</p> : !data.result ? <p>Connect a11yengine and select a property to see issues for this page.</p> : <>
             <ResultStatus result={data.result} />
             <MismatchWarning mismatch={data.urlMismatch} />
-            {freshness?.active && <Message>A scan covering this page is queued or running. These results are from before it.</Message>}
+            {freshness?.active && <Message>A scan covering this page was queued or running when this page loaded. These results are from before it.</Message>}
             {freshness?.edited && <Message>Edited since the last scan; results may be outdated.</Message>}
             {freshness && <p className="text-sm">{freshness.lastScanAt ? `Last completed scan of this site or page: ${formatDate(freshness.lastScanAt)}.` : 'No completed scan of this site or page appears in recent history.'}</p>}
-            {data.rescan && <Rescan rescan={data.rescan} postId={data.postId} />}
+            {data.rescan && <Rescan rescan={data.rescan} postId={data.postId} onResult={updateResults} />}
             {list && (list.data.length ? <>
                 <p>{list.meta.total} active {list.meta.total === 1 ? 'issue' : 'issues'}{list.meta.total > list.data.length ? `; showing the first ${list.data.length}` : ''}.</p>
                 <LatestPageScan issues={list.data} />

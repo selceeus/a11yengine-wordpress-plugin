@@ -62,6 +62,7 @@ final class A11yEngine_WordPress {
 		add_action( 'wp_ajax_a11yengine_refresh', array( __CLASS__, 'refresh' ) );
 		add_action( 'wp_ajax_a11yengine_scan', array( __CLASS__, 'scan' ) );
 		add_action( 'wp_ajax_a11yengine_page_scan', array( __CLASS__, 'page_scan' ) );
+		add_action( 'wp_ajax_a11yengine_page_scan_status', array( __CLASS__, 'page_scan_status' ) );
 		add_action( 'wp_ajax_a11yengine_issue_status', array( __CLASS__, 'issue_status' ) );
 		add_action( 'admin_post_a11yengine_webmcp', array( __CLASS__, 'save_webmcp' ) );
 		add_action( 'wp_ajax_a11yengine_webmcp', array( __CLASS__, 'save_webmcp' ) );

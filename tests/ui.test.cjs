@@ -447,25 +447,169 @@ test('scans view keeps queued work distinct from completed work and polls until 
     }
 });
 
-test('page rescan reports the queued request and ignores repeat activation', async () => {
+test('page rescan tracks completion, pauses updates and refreshes the issue list', async () => {
     const browser = await chromium.launch();
     try {
-        const page = await browser.newPage();
+        const page = await browser.newPage({ viewport: { width: 320, height: 800 } });
+        await page.clock.install();
         const requests = [];
         await page.route(shared.ajaxUrl, route => {
-            requests.push(route.request().postData());
-            return route.fulfill({ json: { success: true, data: { message: 'Scan 12 queued (pending).' } }, headers: cors });
+            const body = route.request().postData();
+            requests.push(body);
+            if (body.includes('a11yengine_page_scan_status')) {
+                const statusCalls = requests.filter(request => request.includes('a11yengine_page_scan_status')).length;
+                return route.fulfill({ json: { success: true, data: statusCalls === 1
+                    ? { scanId: 12, status: 'running', stalled: false }
+                    : { scanId: 12, status: 'completed', stalled: false, result: result({ data: [], meta: { total: 0 }, generated_at: 'now' }), freshness: { lastScanAt: null, edited: false, active: false }, refreshError: null } }, headers: cors });
+            }
+            return route.fulfill({ json: { success: true, data: { scanId: 12, status: 'pending', message: 'Scan 12 queued.' } }, headers: cors });
         });
         await load(page, [['a11ye-page-42', { ...pageView, freshness: { lastScanAt: null, edited: true, active: false }, rescan: { ajaxUrl: shared.ajaxUrl, nonce: 'rescan-nonce' } }]]);
         await page.getByText('Edited since the last scan; results may be outdated.').waitFor();
         const button = page.getByRole('button', { name: 'Rescan this page' });
         await button.click();
-        await page.getByRole('status').filter({ hasText: 'Scan 12 queued (pending).' }).waitFor();
+        await page.getByRole('status').filter({ hasText: 'Scan 12 is running.' }).waitFor();
         assert.equal(await button.getAttribute('aria-disabled'), 'true');
         await button.click({ force: true });
-        assert.equal(requests.length, 1);
+        assert.equal(requests.length, 2);
         assert.match(requests[0], /name="post_id"\r\n\r\n42/);
         assert.match(requests[0], /name="_wpnonce"\r\n\r\nrescan-nonce/);
+        assert.match(requests[1], /name="scan_id"\r\n\r\n12/);
+        assert.equal(await page.getByText('1 active issue.').count(), 1);
+        await assertAccessible(page, '#a11ye-page-42');
+        const pause = page.getByRole('button', { name: 'Pause automatic updates' });
+        await pause.click();
+        await page.clock.runFor(31000);
+        assert.equal(requests.length, 2);
+        await page.getByRole('button', { name: 'Resume automatic updates' }).click();
+        await page.getByRole('status').filter({ hasText: 'Scan 12 completed and the latest issues were refreshed.' }).waitFor();
+        await page.getByText('No active issues matched this URL; coverage unknown.').waitFor();
+        assert.equal(await page.getByText('1 active issue.').count(), 0);
+        assert.equal(await page.getByRole('button', { name: 'Automatic updates stopped' }).getAttribute('aria-disabled'), 'true');
+        assert.equal(await page.getByRole('button', { name: 'Automatic updates stopped' }).evaluate(node => node.getRootNode().activeElement === node), true);
+        await page.clock.runFor(31000);
+        assert.equal(requests.length, 3);
+        await assertAccessible(page, '#a11ye-page-42');
+    } finally {
+        await browser.close();
+    }
+});
+
+test('page rescan preserves old issues and retries a failed result refresh without another scan', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        const requests = [];
+        await page.route(shared.ajaxUrl, route => {
+            const body = route.request().postData();
+            requests.push(body);
+            if (!body.includes('a11yengine_page_scan_status')) {
+                return route.fulfill({ json: { success: true, data: { scanId: 12, status: 'pending', message: 'Scan 12 queued.' } }, headers: cors });
+            }
+            const retry = requests.filter(request => request.includes('a11yengine_page_scan_status')).length > 1;
+            return route.fulfill({ json: { success: true, data: {
+                scanId: 12, status: 'completed', stalled: false,
+                result: retry ? result({ data: [{ ...issue, last_check: { scan_id: 12, completed_at: null, detected: false } }], meta: { total: 1 }, generated_at: 'now' }) : null,
+                freshness: null, refreshError: retry ? null : 'Connection unavailable.',
+            } }, headers: cors });
+        });
+        await load(page, [['a11ye-page-42', { ...pageView, rescan: { ajaxUrl: shared.ajaxUrl, nonce: 'rescan-nonce' } }]]);
+        await page.getByRole('button', { name: 'Rescan this page' }).click();
+        await page.getByRole('status').filter({ hasText: 'Scan 12 completed, but results could not be refreshed.' }).waitFor();
+        assert.equal(await page.getByText('1 active issue.').count(), 1);
+        await page.getByRole('button', { name: 'Check scan status again' }).click();
+        await page.getByText('Not detected in scan 12').waitFor();
+        await page.getByText(/"Not detected" may mean/).waitFor();
+        assert.equal(requests.filter(request => !request.includes('a11yengine_page_scan_status')).length, 1);
+        assert.equal(await page.getByRole('button', { name: 'Check scan status again' }).evaluate(node => node.getRootNode().activeElement === node), true);
+    } finally {
+        await browser.close();
+    }
+});
+
+test('page rescan reports stalled and failed scans without replacing the results', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        let checks = 0;
+        await page.route(shared.ajaxUrl, route => {
+            if (!route.request().postData().includes('a11yengine_page_scan_status')) {
+                return route.fulfill({ json: { success: true, data: { scanId: 12, status: 'pending' } }, headers: cors });
+            }
+            checks++;
+            return route.fulfill({ json: { success: true, data: { scanId: 12, status: checks === 1 ? 'running' : 'failed', stalled: checks === 1 } }, headers: cors });
+        });
+        await load(page, [['a11ye-page-42', { ...pageView, rescan: { ajaxUrl: shared.ajaxUrl, nonce: 'rescan-nonce' } }]]);
+        await page.getByRole('button', { name: 'Rescan this page' }).click();
+        await page.getByRole('status').filter({ hasText: 'Scan 12 appears stalled.' }).waitFor();
+        await page.getByRole('button', { name: 'Check scan status again' }).click();
+        await page.getByRole('status').filter({ hasText: 'Scan 12 failed.' }).waitFor();
+        assert.equal(await page.getByText('1 active issue.').count(), 1);
+        assert.equal(await page.getByRole('button', { name: 'Rescan this page' }).getAttribute('aria-disabled'), 'false');
+    } finally {
+        await browser.close();
+    }
+});
+
+test('page rescan stops on a status error and can retry the same scan', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        await page.clock.install();
+        let checks = 0;
+        await page.route(shared.ajaxUrl, route => {
+            if (!route.request().postData().includes('a11yengine_page_scan_status')) {
+                return route.fulfill({ json: { success: true, data: { scanId: 12, status: 'pending' } }, headers: cors });
+            }
+            checks++;
+            return checks === 1
+                ? route.fulfill({ status: 403, json: { success: false, data: { message: 'Your session has expired.' } }, headers: cors })
+                : route.fulfill({ json: { success: true, data: { scanId: 12, status: 'failed', stalled: false } }, headers: cors });
+        });
+        await load(page, [['a11ye-page-42', { ...pageView, rescan: { ajaxUrl: shared.ajaxUrl, nonce: 'rescan-nonce' } }]]);
+        await page.getByRole('button', { name: 'Rescan this page' }).click();
+        await page.getByRole('status').filter({ hasText: 'Your session has expired.' }).waitFor();
+        await page.clock.runFor(31000);
+        assert.equal(checks, 1);
+        await page.getByRole('button', { name: 'Check scan status again' }).click();
+        await page.getByRole('status').filter({ hasText: 'Scan 12 failed.' }).waitFor();
+        assert.equal(checks, 2);
+    } finally {
+        await browser.close();
+    }
+});
+
+test('page rescan suspends polling while the tab is hidden', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        await page.clock.install();
+        let checks = 0;
+        let resume;
+        const resumed = new Promise(resolve => { resume = resolve; });
+        await page.route(shared.ajaxUrl, route => {
+            if (!route.request().postData().includes('a11yengine_page_scan_status')) {
+                return route.fulfill({ json: { success: true, data: { scanId: 12, status: 'pending' } }, headers: cors });
+            }
+            checks++;
+            if (checks === 2) resume();
+            return route.fulfill({ json: { success: true, data: { scanId: 12, status: 'running', stalled: false } }, headers: cors });
+        });
+        await load(page, [['a11ye-page-42', { ...pageView, rescan: { ajaxUrl: shared.ajaxUrl, nonce: 'rescan-nonce' } }]]);
+        await page.getByRole('button', { name: 'Rescan this page' }).click();
+        await page.getByRole('status').filter({ hasText: 'Scan 12 is running.' }).waitFor();
+        await page.evaluate(() => {
+            Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+            document.dispatchEvent(new Event('visibilitychange'));
+        });
+        await page.clock.runFor(31000);
+        assert.equal(checks, 1);
+        await page.evaluate(() => {
+            Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+            document.dispatchEvent(new Event('visibilitychange'));
+        });
+        await resumed;
+        assert.equal(checks, 2);
     } finally {
         await browser.close();
     }

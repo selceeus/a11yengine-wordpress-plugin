@@ -86,10 +86,82 @@ trait A11yEngine_Activity {
 		}
 		self::invalidate_reads();
 		wp_send_json_success( array(
+			'scanId' => (int) $result['scan_id'],
+			'status' => $result['status'],
 			'message' => ! empty( $result['duplicate'] )
 				? 'A scan of this page is already queued or running (scan ' . $result['scan_id'] . ').'
-				: 'Scan ' . $result['scan_id'] . ' queued. Results are not updated until it completes; reload this page to check.',
+				: 'Scan ' . $result['scan_id'] . ' queued. Existing results remain visible until it completes.',
 		) );
+	}
+
+	public static function page_scan_status() {
+		$post_id = isset( $_POST['post_id'] ) && is_string( $_POST['post_id'] ) && ctype_digit( $_POST['post_id'] ) ? (int) $_POST['post_id'] : 0;
+		$scan_id = isset( $_POST['scan_id'] ) && is_string( $_POST['scan_id'] ) && preg_match( '/^[1-9][0-9]*$/D', $_POST['scan_id'] ) ? $_POST['scan_id'] : '';
+		$fail = static function ( $message, $status = 400 ) {
+			wp_send_json_error( array( 'message' => $message ), $status );
+		};
+		if ( ! $post_id || ! self::can_rescan( $post_id ) ) {
+			return $fail( 'You are not allowed to check this page scan.', 403 );
+		}
+		if ( ! check_ajax_referer( 'a11yengine_page_scan_' . $post_id, '_wpnonce', false ) ) {
+			return $fail( 'Your session has expired. Reload the page before trying again.', 403 );
+		}
+		if ( ! $scan_id || ! in_array( get_post_type( $post_id ), self::post_types(), true ) || get_post_status( $post_id ) !== 'publish' ) {
+			return $fail( 'Choose a valid scan for published content.' );
+		}
+		$url = get_permalink( $post_id );
+		if ( ! is_string( $url ) || self::url_key( $url ) === false ) {
+			return $fail( 'This page does not have a valid public permalink.' );
+		}
+		$c = self::configured( true );
+		if ( is_wp_error( $c ) ) {
+			return $fail( $c->get_error_message() );
+		}
+		if ( get_transient( self::backoff_key( $c ) ) ) {
+			return $fail( 'Requests are temporarily paused after rate limiting. Try again later.', 429 );
+		}
+		$response = self::request( 'scans/' . $scan_id, 'GET', $c );
+		if ( is_wp_error( $response ) ) {
+			return $fail( 'Scan status could not be checked: ' . $response->get_error_message() );
+		}
+		$scan = $response['data'];
+		if ( $scan['scope'] !== 'page' || $scan['target_url'] === null || self::url_key( $scan['target_url'] ) !== self::url_key( $url ) ) {
+			return $fail( 'The scan does not match this page.', 403 );
+		}
+		$data = array(
+			'scanId' => (int) $scan['id'],
+			'status' => $scan['status'],
+			'stalled' => $scan['stalled'],
+			'result' => null,
+			'freshness' => null,
+			'refreshError' => null,
+		);
+		if ( $scan['status'] === 'completed' ) {
+			$query = http_build_query( array( 'per_page' => 50, 'page_url' => $url ), '', '&', PHP_QUERY_RFC3986 );
+			$resource = 'issue-list?' . $query;
+			$result = self::read( $resource, true );
+			if ( is_wp_error( $result ) || $result['error'] ) {
+				$error = is_wp_error( $result ) ? $result : $result['error'];
+				$data['refreshError'] = $error->get_error_message();
+			} else {
+				$matches = true;
+				foreach ( $result['data']['data'] as $issue ) {
+					if ( self::url_key( $issue['page_url'] ) !== self::url_key( $url ) ) {
+						$matches = false;
+						break;
+					}
+				}
+				if ( ! $matches ) {
+					delete_transient( self::cache_key( $resource, $c ) );
+					$data['refreshError'] = 'The refreshed issues do not match this page.';
+				} else {
+					$data['result'] = self::ui_result( $result );
+					$data['result']['data']['data'] = self::ui_issues( $data['result']['data']['data'], $post_id );
+					$data['freshness'] = self::freshness( array( $scan ), $post_id, $url );
+				}
+			}
+		}
+		wp_send_json_success( $data );
 	}
 
 	private static function issue_statuses() {

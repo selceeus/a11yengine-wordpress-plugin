@@ -209,7 +209,7 @@ trait A11yEngine_Api {
 			return false;
 		}
 		if ( $resource === 'scans' && $method === 'POST' ) {
-			return isset( $body['scan_id'], $body['status'] ) && is_scalar( $body['scan_id'] )
+			return isset( $body['scan_id'], $body['status'] ) && is_scalar( $body['scan_id'] ) && preg_match( '/^[1-9][0-9]*$/D', (string) $body['scan_id'] )
 				&& in_array( $body['status'], array( 'pending', 'running' ), true ) && ( ! isset( $body['duplicate'] ) || is_bool( $body['duplicate'] ) );
 		}
 		if ( ! isset( $body['generated_at'] ) || ! is_string( $body['generated_at'] ) ) {
@@ -217,6 +217,11 @@ trait A11yEngine_Api {
 		}
 		if ( $resource === 'scans' ) {
 			return isset( $body['data'] ) && self::valid_scans( $body['data'] );
+		}
+		if ( $method === 'GET' && preg_match( '~^scans/([1-9][0-9]*)$~D', $resource, $matches ) ) {
+			return isset( $body['data'] ) && self::valid_scans( array( $body['data'] ) )
+				&& (string) $body['data']['id'] === $matches[1]
+				&& in_array( $body['data']['status'], array( 'pending', 'running', 'completed', 'failed' ), true );
 		}
 		if ( preg_match( '~^issues/([1-9][0-9]*)/status$~D', $resource, $matches ) ) {
 			return isset( $body['issue']['id'], $body['issue']['status'] ) && (string) $body['issue']['id'] === $matches[1]

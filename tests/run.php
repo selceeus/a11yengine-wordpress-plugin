@@ -435,7 +435,7 @@ function view_data($html, $id)
     return json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR);
 }
 
-foreach (['admin_menu', 'admin_post_a11yengine_connection', 'admin_post_a11yengine_property', 'admin_post_a11yengine_refresh', 'admin_post_a11yengine_scan', 'admin_post_a11yengine_generate', 'wp_ajax_a11yengine_connection', 'wp_ajax_a11yengine_property', 'wp_ajax_a11yengine_refresh', 'wp_ajax_a11yengine_scan', 'wp_ajax_a11yengine_generate', 'wp_ajax_a11yengine_status', 'wp_ajax_a11yengine_page_scan', 'wp_ajax_a11yengine_issue_status', 'admin_post_a11yengine_webmcp', 'wp_ajax_a11yengine_webmcp', 'wp_ajax_a11yengine_webmcp_read', 'admin_init', 'admin_footer', 'add_meta_boxes', 'template_redirect'] as $hook) {
+foreach (['admin_menu', 'admin_post_a11yengine_connection', 'admin_post_a11yengine_property', 'admin_post_a11yengine_refresh', 'admin_post_a11yengine_scan', 'admin_post_a11yengine_generate', 'wp_ajax_a11yengine_connection', 'wp_ajax_a11yengine_property', 'wp_ajax_a11yengine_refresh', 'wp_ajax_a11yengine_scan', 'wp_ajax_a11yengine_generate', 'wp_ajax_a11yengine_status', 'wp_ajax_a11yengine_page_scan', 'wp_ajax_a11yengine_page_scan_status', 'wp_ajax_a11yengine_issue_status', 'admin_post_a11yengine_webmcp', 'wp_ajax_a11yengine_webmcp', 'wp_ajax_a11yengine_webmcp_read', 'admin_init', 'admin_footer', 'add_meta_boxes', 'template_redirect'] as $hook) {
     expect((bool) array_filter($GLOBALS['hooks'], function ($registered) use ($hook) {
         return $registered[0] === $hook && is_callable($registered[1]);
     }), 'Plugin hook must be registered with a callable callback: '.$hook);
@@ -592,7 +592,53 @@ $generation = get_option(A11yEngine_WordPress::GENERATION, 0);
 $GLOBALS['responses'][] = response(200, ['scan_id' => 6, 'property' => ['id' => 7, 'slug' => 'example'], 'status' => 'running', 'duplicate' => true]);
 $rescanned = ajax_response(['A11yEngine_WordPress', 'page_scan']);
 $last = end($GLOBALS['requests']);
-expect($rescanned->data['success'] && strpos($rescanned->data['data']['message'], 'already queued or running') !== false && json_decode($last[1]['body'], true) === ['target_url' => 'https://wordpress.example/about/'], 'Rescans must target only this permalink and report an existing scan.');
+expect($rescanned->data['success'] && $rescanned->data['data']['scanId'] === 6 && $rescanned->data['data']['status'] === 'running' && strpos($rescanned->data['data']['message'], 'already queued or running') !== false && json_decode($last[1]['body'], true) === ['target_url' => 'https://wordpress.example/about/'], 'Rescans must target only this permalink and return the existing scan ID.');
+$_POST['scan_id'] = '6';
+$GLOBALS['denied_caps'] = ['manage_options', 'edit_others_posts'];
+$before = count($GLOBALS['requests']);
+expect(ajax_response(['A11yEngine_WordPress', 'page_scan_status'])->status === 403 && count($GLOBALS['requests']) === $before, 'Page scan status requires rescan permission.');
+$GLOBALS['denied_caps'] = ['manage_options'];
+$_POST['_wpnonce'] = wp_create_nonce('a11yengine_page_scan_43');
+expect(ajax_response(['A11yEngine_WordPress', 'page_scan_status'])->status === 403 && count($GLOBALS['requests']) === $before, 'Page scan status requires the matching page nonce.');
+$_POST['_wpnonce'] = wp_create_nonce('a11yengine_page_scan_42');
+$_POST['scan_id'] = '../6';
+expect(ajax_response(['A11yEngine_WordPress', 'page_scan_status'])->status === 400 && count($GLOBALS['requests']) === $before, 'Invalid scan IDs must never reach the API.');
+$_POST['scan_id'] = '6';
+$GLOBALS['post_status'] = 'draft';
+expect(ajax_response(['A11yEngine_WordPress', 'page_scan_status'])->status === 400, 'Page scan status requires published content.');
+unset($GLOBALS['post_status']);
+$singleScan = ['property' => ['id' => 7, 'slug' => 'example'], 'data' => scan_item(['id' => 6, 'scope' => 'page', 'target_url' => 'https://WORDPRESS.example:443/about/#section']), 'generated_at' => 'now'];
+foreach ([
+    array_merge($singleScan, ['property' => ['id' => 8, 'slug' => 'example']]),
+    array_merge($singleScan, ['data' => scan_item(['id' => 7, 'scope' => 'page', 'target_url' => 'https://wordpress.example/about/'])]),
+    array_merge($singleScan, ['data' => scan_item(['id' => 6, 'status' => 'unexpected', 'scope' => 'page', 'target_url' => 'https://wordpress.example/about/'])]),
+] as $invalidScan) {
+    $GLOBALS['responses'][] = response(200, $invalidScan);
+    expect(! ajax_response(['A11yEngine_WordPress', 'page_scan_status'])->data['success'], 'Scan responses must match the property, requested ID and known status.');
+}
+foreach ([
+    scan_item(['id' => 6, 'scope' => 'site']),
+    scan_item(['id' => 6, 'scope' => 'page', 'target_url' => 'https://wordpress.example/other/']),
+] as $wrongPage) {
+    $GLOBALS['responses'][] = response(200, array_merge($singleScan, ['data' => $wrongPage]));
+    expect(ajax_response(['A11yEngine_WordPress', 'page_scan_status'])->status === 403, 'A scan for another page or scope must not be exposed.');
+}
+$GLOBALS['responses'][] = response(200, array_merge($singleScan, ['data' => scan_item(['id' => 6, 'status' => 'running', 'active' => true, 'scope' => 'page', 'target_url' => 'https://wordpress.example/about/'])]));
+$running = ajax_response(['A11yEngine_WordPress', 'page_scan_status']);
+expect($running->data['success'] && $running->data['data']['status'] === 'running' && $running->data['data']['result'] === null, 'Running scans must not replace the previous results.');
+$GLOBALS['responses'][] = response(200, $singleScan);
+$GLOBALS['responses'][] = response(200, payload([$issues[0]]));
+$completed = ajax_response(['A11yEngine_WordPress', 'page_scan_status']);
+expect($completed->data['success'] && $completed->data['data']['status'] === 'completed' && count($completed->data['data']['result']['data']['data']) === 1 && strpos($completed->data['data']['result']['data']['data'][0]['previewUrl'], 'a11ye_nonce=') !== false, 'Completed scans must refresh page issues and decorate preview links.');
+expect(strpos(json_encode($completed->data), 'secret') === false, 'Page scan results must not expose the API key.');
+$GLOBALS['responses'][] = response(200, $singleScan);
+$GLOBALS['responses'][] = new WP_Error('timeout', 'private transport details');
+$stale = ajax_response(['A11yEngine_WordPress', 'page_scan_status']);
+expect($stale->data['success'] && $stale->data['data']['result'] === null && $stale->data['data']['refreshError'] !== null && strpos(json_encode($stale->data), 'private transport details') === false, 'A failed forced refresh must not present cached issues as fresh or leak transport details.');
+$GLOBALS['responses'][] = response(200, $singleScan);
+$GLOBALS['responses'][] = response(200, payload([$issues[3]]));
+$mismatchedRefresh = ajax_response(['A11yEngine_WordPress', 'page_scan_status']);
+expect($mismatchedRefresh->data['success'] && $mismatchedRefresh->data['data']['status'] === 'completed' && $mismatchedRefresh->data['data']['result'] === null && $mismatchedRefresh->data['data']['refreshError'] !== null, 'A completed scan must report a mismatched issue response as a refresh failure without exposing it.');
 $before = count($GLOBALS['requests']);
 $_POST['_wpnonce'] = wp_create_nonce('a11yengine_page_scan_43');
 expect(ajax_response(['A11yEngine_WordPress', 'page_scan'])->status === 403 && count($GLOBALS['requests']) === $before, 'A rescan nonce is bound to one page.');
