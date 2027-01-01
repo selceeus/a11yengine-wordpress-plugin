@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
-const { root, load } = require('./ui-fixture.cjs');
+const { root, load, viewMarkup } = require('./ui-fixture.cjs');
 const path = require('node:path');
 
 test('admin CSS overrides only the A11yEngine menu icon', async () => {
@@ -365,6 +365,168 @@ const screens = {
     clusters: { view: 'clusters', configured: true, links, result: report({ issues_analyzed: 3, items: [{ name: 'Images without alternatives', suspected_component: 'Gallery', recommended_fix: 'Require alt text.', severity: 'high', priority: null, wcag_criteria: ['1.1.1'], notes: null, active_issue_count: 1, resolved_issue_count: 0, missing_issue_count: 0, active_page_count: 1, issues: [linked], issues_truncated: false }] }) },
     content: { view: 'content', configured: true, links, result: report({ pages_analyzed: 1, avg_reading_level: 'Grade 9', avg_reading_time_seconds: 60, reading_metrics: [{ page_url: linked.page_url, reading_level: 'Grade 9', reading_time: '1 min', word_count: 200 }], items: [{ page_url: linked.page_url, category: 'alt_text', issue_type: null, severity: 'high', wcag_criteria: '1.1.1', current_text: null, problem: 'Image lacks alt text.', suggestion: 'Describe the photo.', suggested_alt_text: 'Team at work', element_html: '<img src="team.jpg">', writer_note: null, developer_note: 'Add an alt attribute.', issue: linked, page: null }] }) },
 };
+
+const adminDocument = (data, title = data.view) => `<!doctype html><html lang="en"><head><title>${title} | WordPress</title></head><body>${viewMarkup(`a11ye-${data.view}`, data)}</body></html>`;
+const adminMenu = `<nav id="adminmenu" aria-label="WordPress"><ul><li class="toplevel_page_a11yengine"><ul class="wp-submenu">${Object.entries(links).map(([name, href]) => `<li><a href="${href}">${name}</a></li>`).join('')}</ul></li></ul></nav>`;
+
+test('admin submenu navigation replaces only the plugin view and supports history and native links', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        const requests = [];
+        const payloads = { overview, settings, ...screens, scans: { ...shared, view: 'scans', scans: null, reports: [] } };
+        await page.route('https://example.test/wp-admin/admin.php?*', route => {
+            requests.push({ url: route.request().url(), navigation: route.request().isNavigationRequest() });
+            const name = new URL(route.request().url()).searchParams.get('page').replace(/^a11yengine-?/, '') || 'overview';
+            return route.fulfill({ contentType: 'text/html', body: adminDocument(payloads[name]) });
+        });
+        await page.goto(links.overview);
+        await load(page, [['a11ye-overview', overview]], `${adminMenu}<main id="wordpress-content"></main>`);
+        await page.getByRole('heading', { name: 'A11yEngine for WordPress' }).waitFor();
+        await page.evaluate(() => { window.navigationSentinel = 42; });
+        const submenu = page.locator('#adminmenu');
+        await submenu.getByRole('link', { name: 'settings', exact: true }).press('Enter');
+        await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
+        assert.equal(page.url(), links.settings);
+        assert.equal(await page.title(), 'settings | WordPress');
+        assert.equal(await submenu.getByRole('link', { name: 'settings', exact: true }).getAttribute('aria-current'), 'page');
+        assert.equal(await page.getByRole('heading', { name: 'Settings', exact: true }).evaluate(element => element.getRootNode().activeElement === element), true);
+        await page.goBack();
+        await page.getByRole('heading', { name: 'A11yEngine for WordPress' }).waitFor();
+        assert.equal(page.url(), links.overview);
+        await page.goForward();
+        await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
+        assert.equal(await page.evaluate(() => window.navigationSentinel), 42);
+        assert.equal(await page.locator('#wordpress-content').count(), 1);
+        assert.equal(requests.filter(request => request.navigation).length, 1);
+        assert.equal(await submenu.getByRole('link', { name: 'overview', exact: true }).getAttribute('aria-current'), null);
+        const modifiedPrevented = await submenu.getByRole('link', { name: 'issues', exact: true }).evaluate(link => {
+            const event = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
+            let prevented;
+            document.addEventListener('click', e => { prevented = e.defaultPrevented; e.preventDefault(); }, { once: true });
+            link.dispatchEvent(event);
+            return prevented;
+        });
+        assert.equal(modifiedPrevented, false);
+        assert.equal(requests.length, 4);
+        for (const [name, title] of [['issues', 'Issues'], ['clusters', 'Issue Clusters'], ['priorities', 'Risk Priorities'], ['content', 'Content Audit'], ['scans', 'Scans']]) {
+            await submenu.getByRole('link', { name, exact: true }).click();
+            await page.getByRole('heading', { name: title, exact: true }).waitFor();
+            assert.equal(page.url(), links[name]);
+            assert.equal(await submenu.getByRole('link', { name, exact: true }).getAttribute('aria-current'), 'page');
+            assert.equal(await page.evaluate(() => window.navigationSentinel), 42);
+        }
+        assert.equal(requests.filter(request => request.navigation).length, 1);
+        await page.route('https://example.test/wp-admin/post.php', route => route.fulfill({ contentType: 'text/html', body: '<title>Other WordPress screen</title>' }));
+        await page.evaluate(() => document.querySelector('#adminmenu').insertAdjacentHTML('beforeend', '<a href="https://example.test/wp-admin/post.php">Other screen</a>'));
+        await Promise.all([page.waitForURL('https://example.test/wp-admin/post.php'), page.getByRole('link', { name: 'Other screen' }).click()]);
+        assert.equal(await page.evaluate(() => window.navigationSentinel), undefined);
+    } finally {
+        await browser.close();
+    }
+});
+
+test('admin links, filters and pagination update in place with fresh form state', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        const requested = [];
+        let documentRequests = 0;
+        page.on('request', request => { if (request.isNavigationRequest()) documentRequests++; });
+        await page.route('https://example.test/wp-admin/admin.php?*', route => {
+            const url = new URL(route.request().url());
+            requested.push(url);
+            const name = url.searchParams.get('page');
+            const data = name === 'a11yengine-settings' ? settings : {
+                ...screens.issues,
+                filters: { ...screens.issues.filters, search: url.searchParams.get('a11ye_search') || '', severity: url.searchParams.get('severity') || '' },
+                result: result({ ...screens.issues.result.data, meta: { ...screens.issues.result.data.meta, page: Number(url.searchParams.get('paged') || 1) } }),
+                prevUrl: url.searchParams.has('paged') ? links.issues : null,
+                nextUrl: url.searchParams.has('paged') ? null : `${links.issues}&paged=2`,
+            };
+            return route.fulfill({ contentType: 'text/html', body: adminDocument(data) });
+        });
+        await page.goto(links.issues);
+        await load(page, [['a11ye-issues', screens.issues]], adminMenu);
+        await page.evaluate(() => {
+            const host = document.querySelector('#a11ye-issues');
+            const main = document.createElement('main');
+            host.before(main);
+            main.append(host);
+        });
+        await page.getByRole('heading', { name: 'Issues', exact: true }).waitFor();
+        await page.getByRole('searchbox', { name: 'Search', exact: true }).fill('image');
+        await page.getByRole('button', { name: 'Apply filters' }).click();
+        await page.waitForFunction(() => new URL(location.href).searchParams.get('a11ye_search') === 'image');
+        assert.equal(await page.getByRole('searchbox', { name: 'Search', exact: true }).inputValue(), 'image');
+        assert.equal(requested.at(-1).searchParams.get('severity'), 'high');
+        await page.getByRole('link', { name: 'Next page', exact: true }).click();
+        await page.getByText('21 matching issues. Page 2 of 2.').waitFor();
+        assert.equal(await page.getByRole('searchbox', { name: 'Search', exact: true }).inputValue(), '');
+        await page.getByRole('link', { name: 'Previous page', exact: true }).click();
+        await page.getByText('21 matching issues. Page 1 of 2.').waitFor();
+        await page.evaluate(href => {
+            const shadow = document.querySelector('#a11ye-issues').shadowRoot;
+            const link = document.createElement('a');
+            link.href = href;
+            link.textContent = 'Plugin settings';
+            shadow.append(link);
+        }, links.settings);
+        await page.getByRole('link', { name: 'Plugin settings' }).click();
+        await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
+        await page.route(settings.ajaxUrl, route => route.fulfill({ json: { success: true, data: { ...settings, notice: { message: 'Launcher position saved.', error: false } } } }));
+        await page.getByRole('button', { name: 'Save launcher position' }).click();
+        await page.getByRole('status').filter({ hasText: 'Launcher position saved.' }).waitFor();
+        await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
+        const audit = await page.evaluate(() => window.axe.run());
+        assert.deepEqual(audit.violations.map(item => item.id), []);
+        assert.equal(documentRequests, 1);
+    } finally {
+        await browser.close();
+    }
+});
+
+test('failed and superseded admin navigation never replace the current screen', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        await page.route(links.overview, route => route.fulfill({ contentType: 'text/html', body: adminDocument(overview) }));
+        await page.goto(links.overview);
+        await load(page, [['a11ye-overview', overview]], adminMenu);
+        await page.getByRole('heading', { name: 'A11yEngine for WordPress' }).waitFor();
+        for (const response of [
+            { status: 500, contentType: 'text/html', body: '<title>Error</title>' },
+            { contentType: 'text/html', body: '<title>Log in</title>' },
+            { status: 302, headers: { Location: 'https://example.test/wp-login.php' } },
+            { contentType: 'text/html', body: adminDocument({ ...settings, links: {} }) },
+        ]) {
+            await page.route(links.settings, route => route.fulfill(response));
+            await page.locator('#adminmenu').getByRole('link', { name: 'settings', exact: true }).click();
+            const error = page.getByRole('alert').filter({ hasText: 'Your previous screen has been kept.' });
+            await error.waitFor();
+            assert.equal(await error.evaluate(element => element.getRootNode().activeElement === element), true);
+            assert.equal(page.url(), links.overview);
+            assert.equal(await page.getByRole('heading', { name: 'A11yEngine for WordPress' }).count(), 1);
+            assert.equal(await page.getByRole('link', { name: 'Open the requested screen with a full page load' }).getAttribute('href'), links.settings);
+            await page.unroute(links.settings);
+        }
+        let release;
+        const held = new Promise(resolve => { release = resolve; });
+        await page.route(links.settings, async route => { await held; await route.fulfill({ contentType: 'text/html', body: adminDocument(settings) }); });
+        await page.route(links.issues, route => route.fulfill({ contentType: 'text/html', body: `${adminDocument(screens.issues)}<script>window.untrustedScriptExecuted=true</script>` }));
+        await page.locator('#adminmenu').getByRole('link', { name: 'settings', exact: true }).click();
+        await page.locator('#adminmenu').getByRole('link', { name: 'issues', exact: true }).click();
+        await page.getByRole('heading', { name: 'Issues', exact: true }).waitFor();
+        release();
+        await page.waitForLoadState('networkidle');
+        assert.equal(page.url(), links.issues);
+        assert.equal(await page.getByRole('heading', { name: 'Settings', exact: true }).count(), 0);
+        assert.equal(await page.evaluate(() => window.untrustedScriptExecuted), undefined);
+        assert.equal(await page.locator('#a11ye-overview').getAttribute('aria-busy'), null);
+    } finally {
+        await browser.close();
+    }
+});
 
 test('permissions and status history explain the existing API key boundary', async () => {
     const browser = await chromium.launch();
