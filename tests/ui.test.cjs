@@ -1361,10 +1361,12 @@ test('journey previews cannot highlight and collapse when focus moves back to th
     try {
         const page = await browser.newPage();
         await load(page, [['a11ye-preview', { view: 'preview', editorUrl: '/editor', error: null, preview: { scan: { id: 12, completed_at: null, is_journey: true }, truncated: true, data: [{ id: 33, message: 'Example', element_identifier: '#target' }] } }]], '<main><h1>Page</h1><button id="outside" style="position:fixed;bottom:20px;right:20px">Page control</button></main>');
-        await page.getByText(/highlighting is unavailable/).waitFor();
-        assert.equal(await page.getByRole('button', { name: /Highlight possible/ }).count(), 0);
+        const finding = page.getByRole('button', { name: /Journey finding · cannot be highlighted/ });
+        await finding.click();
+        await page.getByRole('heading', { name: 'Cannot be highlighted' }).waitFor();
+        assert.equal(await page.locator('.a11ye-highlighted-element').count(), 0);
         await page.locator('#outside').focus();
-        await page.getByRole('button', { name: 'Expand preview' }).waitFor();
+        await page.getByRole('button', { name: 'Expand', exact: true }).waitFor();
         const panel = await page.getByRole('complementary').boundingBox();
         const control = await page.locator('#outside').boundingBox();
         assert.ok(panel.y + panel.height <= control.y, 'The collapsed preview must not obscure the focused page control.');

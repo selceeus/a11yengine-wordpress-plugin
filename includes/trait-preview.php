@@ -171,10 +171,16 @@ trait A11yEngine_Preview {
 			$editor_url .= '#a11yengine-page';
 		}
 		self::render_ui( 'preview', array(
+			'issueId' => (int) wp_unslash( $_GET['a11ye_issue'] ),
+			'postId' => (int) $post_id,
 			'editorUrl' => $editor_url,
 			'error' => is_wp_error( self::$preview ) ? self::$preview->get_error_message() : null,
 			'preview' => is_wp_error( self::$preview ) ? null : self::$preview,
 			'elements' => self::element_context( $post_id ),
+			'rescan' => self::can_rescan( $post_id ) ? array(
+				'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+				'nonce' => wp_create_nonce( 'a11yengine_page_scan_' . $post_id ),
+			) : null,
 		), 'a11ye-preview' );
 	}
 }

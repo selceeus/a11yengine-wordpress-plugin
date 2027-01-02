@@ -16,10 +16,11 @@ type ScanUpdate = {
     refreshError: string | null;
 };
 
-function Rescan({ rescan, postId, onResult }: {
+export function Rescan({ rescan, postId, onResult, completionMessage }: {
     rescan: NonNullable<PageData['rescan']>;
     postId: number;
     onResult: (result: NonNullable<PageData['result']>, freshness: PageData['freshness']) => void;
+    completionMessage?: string;
 }) {
     const [scanId, setScanId] = useState<number | null>(null);
     const [phase, setPhase] = useState<ScanPhase>('idle');
@@ -71,7 +72,7 @@ function Rescan({ rescan, postId, onResult }: {
                         setMessage(`Scan ${scanId} completed, but results could not be refreshed. Existing results remain visible. ${update.refreshError || 'The response was invalid.'}`);
                     } else {
                         onResult(update.result, update.freshness ?? null);
-                        setMessage(`Scan ${scanId} completed and the latest issues were refreshed. Coverage is unknown; not detected does not confirm a fix.`);
+                        setMessage(completionMessage ?? `Scan ${scanId} completed and the latest issues were refreshed. Coverage is unknown; not detected does not confirm a fix.`);
                     }
                 } else {
                     setPhase(update.status === 'running' ? 'running' : 'pending');
@@ -103,7 +104,7 @@ function Rescan({ rescan, postId, onResult }: {
             controller?.abort();
             document.removeEventListener('visibilitychange', visibilityChanged);
         };
-    }, [scanId, tracking, paused, problem, postId, rescan.ajaxUrl, rescan.nonce, onResult]);
+    }, [scanId, tracking, paused, problem, postId, rescan.ajaxUrl, rescan.nonce, onResult, completionMessage]);
 
     async function request() {
         if (busy || tracking) return;

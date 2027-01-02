@@ -217,9 +217,12 @@ export type ElementContext = {
 };
 export type PreviewData = {
     view: 'preview';
+    issueId: number;
+    postId: number;
     elements?: ElementContext;
     editorUrl: string;
     error: string | null;
+    rescan: PageData['rescan'];
     preview: {
         scan: { id: number; completed_at: string | null; is_journey: boolean } | null;
         data: { id: number; message: string; element_identifier: string | null }[];
