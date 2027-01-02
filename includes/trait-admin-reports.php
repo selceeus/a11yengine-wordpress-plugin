@@ -154,7 +154,11 @@ trait A11yEngine_Admin_Reports {
 	}
 
 	private static function report_screen_data( $view, $resource, $notice = null ) {
-		return array_merge( self::form_data( $view, $notice ), self::report_data( $resource ) );
+		$data = array_merge( self::form_data( $view, $notice ), self::report_data( $resource ) );
+		if ( $view === 'clusters' ) {
+			$data['risk'] = ! empty( $data['result']['data']['report'] ) ? self::ui_result( self::read( 'risk-summary' ) ) : null;
+		}
+		return $data;
 	}
 
 	private static function admin_screen_data( $view, $notice = null ) {

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { owners } from '@/components/insights';
 import { Button } from '@/components/ui/button';
+import { ClusterShare, highestRiskCluster } from '@/components/report-charts';
 import { Issues, Report, label } from '@/components/view-parts';
 import type { ClusterItem, ClustersData, ClustersReport } from '@/types';
 
@@ -80,7 +81,7 @@ export function Clusters({ data }: { data: ClustersData }) {
                 return <>
                     <ClusterBadges item={selected} variant="detail" />
                     <div className="a11ye-clusters-stats">
-                        <section className="a11ye-clusters-card a11ye-clusters-dark"><h2>Active issues</h2><p className="a11ye-clusters-stat-number">{selected.active_issue_count}</p><p>In this cluster</p></section>
+                        <section className="a11ye-clusters-card a11ye-clusters-dark"><h2>Active issues</h2><p className="a11ye-clusters-stat-number">{selected.active_issue_count}</p><p>In this cluster</p><ClusterShare item={selected} risk={data.risk ?? null} stale={Boolean(data.result?.staleError)} /></section>
                         <section className="a11ye-clusters-card"><h2>Pages affected</h2><p className="a11ye-clusters-stat-number">{selected.active_page_count}</p></section>
                         <section className="a11ye-clusters-card"><h2>No longer active</h2><p className="a11ye-clusters-stat-number">{selected.resolved_issue_count}</p>{selected.missing_issue_count > 0 && <p>{selected.missing_issue_count} issues missing from current data.</p>}</section>
                     </div>
@@ -98,7 +99,7 @@ export function Clusters({ data }: { data: ClustersData }) {
                     </div>
                 </>;
             }
-            const largest = currentReport.items.reduce((best, item) => item.active_issue_count > best.active_issue_count ? item : best);
+            const largest = highestRiskCluster(currentReport.items)!;
             return <>
                 <div className="a11ye-clusters-summary">
                     <section className="a11ye-clusters-card a11ye-clusters-dark">
@@ -106,9 +107,10 @@ export function Clusters({ data }: { data: ClustersData }) {
                         <p>{currentReport.truncated ? 'Listed clusters, from' : 'From'} {currentReport.issues_analyzed} analyzed issues. Counts reflect issue status when fetched.</p>
                     </section>
                     <section className="a11ye-clusters-card a11ye-clusters-highlight">
-                        <h2>Largest listed cluster</h2><h3>{largest.name}</h3>
+                        <div className="a11ye-clusters-feature-heading"><h2>Highest-risk cluster</h2><span className="a11ye-clusters-pill">Start here</span></div><h3>{largest.name}</h3>
                         <ClusterBadges item={largest} variant="summary" />
-                        <p>{largest.active_issue_count} active issues across {largest.active_page_count} pages.</p>
+                        <ClusterShare item={largest} risk={data.risk ?? null} stale={Boolean(data.result?.staleError)} />
+                        <p className="a11ye-chart-note">From listed clusters, ordered by severity, priority, then active issue count.</p>
                     </section>
                 </div>
                 <div className="a11ye-clusters-grid">

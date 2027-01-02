@@ -82,14 +82,14 @@ export function IssuesScreen({ data }: { data: IssuesData }) {
                 {filters.page_url && <p className="text-sm break-all">Showing issues for {filters.page_url}</p>}
             </Section>
             {result && <Section title="Results">
-                {(result.error || result.staleError) && <ResultStatus result={result} />}
+                {(result.error || result.staleError) && <ResultStatus result={result} showMetadata={false} />}
                 {list && <>
                     <p className="text-sm">{list.meta.total} matching {list.meta.total === 1 ? 'issue' : 'issues'}. Page {list.meta.page} of {Math.max(1, list.meta.last_page)}.</p>
                     {list.data.length ? <IssueTable issues={list.data} historyDescriptionId={historyDescriptionId} /> : <p className="text-sm">No issues match on this page. This does not confirm that the site is accessible.</p>}
                     {list.data.some(issue => issue.last_check && !issue.last_check.detected) && <p className="text-sm text-muted-foreground">"Not detected" may mean that scan used different checks. Verify the fix before closing an issue.</p>}
                     <Pagination page={list.meta.page} lastPage={list.meta.last_page} prevUrl={prevUrl} nextUrl={nextUrl} />
                 </>}
-                {result.data && <details><summary>Data details</summary><ResultStatus result={result} /></details>}
+                {result.data && <ResultStatus result={result} />}
             </Section>}
         </>}
     </div>;

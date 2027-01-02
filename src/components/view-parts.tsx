@@ -18,8 +18,12 @@ export function Message({ children, error = false }: { children: ReactNode; erro
     return <Alert role={error ? 'alert' : 'note'} variant={error ? 'destructive' : 'default'}><AlertDescription className={error ? 'text-destructive' : ''}>{children}</AlertDescription></Alert>;
 }
 
-export function ResultStatus({ result }: { result: ReadResult<{ generated_at: string }> }) {
-    return <>{result.error && <Message error>{result.error}</Message>}{result.staleError && <Message error>Refresh failed: {result.staleError} Showing stale cached data.</Message>}{result.data && <p className="text-sm text-muted-foreground">Fetched: {result.fetchedAt === null ? 'Unknown' : new Date(result.fetchedAt * 1000).toLocaleString()} | API generated: {result.data.generated_at}</p>}</>;
+export function ResultStatus({ result, showMetadata = true, reportGeneratedAt }: { result: ReadResult<{ generated_at: string }>; showMetadata?: boolean; reportGeneratedAt?: string | null }) {
+    const metadata = showMetadata && result.data && <div className="text-sm text-muted-foreground">
+        <p>Fetched: {result.fetchedAt === null ? 'Unknown' : new Date(result.fetchedAt * 1000).toLocaleString()} | API generated: {result.data.generated_at}</p>
+        {reportGeneratedAt && <p>Report generated: <time dateTime={reportGeneratedAt}>{formatDate(reportGeneratedAt)}</time>. It may not reflect changes made since then.</p>}
+    </div>;
+    return <>{result.error && <Message error>{result.error}</Message>}{result.staleError && <Message error>Refresh failed: {result.staleError} Showing stale cached data.</Message>}{metadata}</>;
 }
 
 export const formatDate = (value: string | null) => value ? new Date(value).toLocaleString() : 'Not available';
@@ -98,12 +102,11 @@ export function Report<T extends { items: unknown[] }>({ data, name, children, r
     const { attempt, report } = data.result.data ?? { attempt: null, report: null };
     const generating = attempt?.status === 'pending' || attempt?.status === 'processing';
     return <>
-        <ResultStatus result={data.result} />
+        <ResultStatus result={data.result} reportGeneratedAt={report?.generated_at} />
         {generating && <Message>A new {name} report is being generated.{report ? ' The previous report is shown below.' : ''}</Message>}
         {attempt?.status === 'failed' && <Message error>The latest {name} generation failed. <a href={data.links.scans}>Try again from Scans</a>.{report ? ' The previous report is shown below.' : ''}</Message>}
         {data.result.data && !report && !generating && attempt?.status !== 'failed' && <Message>No {name} report has been generated yet. <a href={data.links.scans}>Generate one from Scans</a>.</Message>}
         {report && <>
-            {report.generated_at && <p className="text-sm">Report generated: <time dateTime={report.generated_at}>{new Date(report.generated_at).toLocaleString()}</time>. It may not reflect changes made since then.</p>}
             {report.appUrl && <p className="text-sm"><a className="inline-block min-h-6" href={report.appUrl}>View the full {name} report in A11yEngine</a></p>}
             {report.truncated && <Message>Only the first {report.items.length} entries are shown. See a11yengine for the full report.</Message>}
             {report.items.length || renderEmpty ? children(report) : <p>This report has no recommendations. This does not confirm that the site is accessible.</p>}

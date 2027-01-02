@@ -746,6 +746,21 @@ $GLOBALS['responses'][] = response(200, report_payload(null));
 $_clusters = view_data(screen_html(['A11yEngine_WordPress', 'clusters_screen']), 'a11ye-clusters');
 expect($_clusters['result']['data']['report'] === null && isset($_clusters['forms']['scan'], $_clusters['logoUrl']), 'Cluster screens must preserve honest empty states and receive shared header action data.');
 
+$savedTransients = $GLOBALS['transients'];
+$savedConnection = $GLOBALS['options'][A11yEngine_WordPress::OPTION];
+$GLOBALS['options'][A11yEngine_WordPress::OPTION]['key'] = 'cluster-chart-fixture-key';
+$GLOBALS['transients'] = [];
+$cluster = ['name' => 'Shared gallery', 'suspected_component' => null, 'recommended_fix' => null, 'severity' => 'critical', 'priority' => 'high', 'wcag_criteria' => [], 'notes' => null, 'active_issue_count' => 2, 'resolved_issue_count' => 0, 'missing_issue_count' => 0, 'active_page_count' => 1, 'issues' => [], 'issues_truncated' => true];
+$GLOBALS['responses'][] = response(200, report_payload(['generated_at' => null, 'issues_analyzed' => 999, 'items' => [$cluster], 'truncated' => false]));
+$GLOBALS['responses'][] = response(200, ['property' => ['id' => 7, 'slug' => 'example'], 'risk_score' => null, 'snapshot_date' => null, 'issue_counts' => ['critical' => 2, 'high' => 8, 'medium' => 0, 'low' => 0, 'total' => 10], 'generated_at' => 'now']);
+$before = count($GLOBALS['requests']);
+$clusterHtml = screen_html(['A11yEngine_WordPress', 'clusters_screen']);
+$clusterData = view_data($clusterHtml, 'a11ye-clusters');
+expect($clusterData['risk']['data']['issue_counts']['total'] === 10 && $clusterData['result']['data']['report']['issues_analyzed'] === 999, 'Cluster charts receive the current property total separately from the historical analysis total.');
+expect(strpos($GLOBALS['requests'][$before + 1][0], '/risk-summary') !== false && strpos($clusterHtml, 'cluster-chart-fixture-key') === false, 'Cluster totals use the existing private risk-summary read without exposing the key.');
+$GLOBALS['transients'] = $savedTransients;
+$GLOBALS['options'][A11yEngine_WordPress::OPTION] = $savedConnection;
+
 $_GET = ['a11ye_search' => 'alt text', 'severity' => 'high', 'status' => 'nope', 'paged' => '2'];
 $listed = payload([$issues[1]]);
 $listed['meta'] = ['page' => 2, 'per_page' => 20, 'total' => 45, 'last_page' => 3];

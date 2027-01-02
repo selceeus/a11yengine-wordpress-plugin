@@ -128,7 +128,7 @@ export type ClusterItem = {
     owner?: 'content' | 'developer' | 'both' | null;
 };
 export type ClustersReport = { issues_analyzed: number; items: ClusterItem[] };
-export type ClustersData = ReportScreen<'clusters', ClustersReport>;
+export type ClustersData = ReportScreen<'clusters', ClustersReport> & { risk?: OverviewData['risk'] };
 
 export type PageLink = { url: string; editUrl: string | null; postId: number };
 export type PriorityItem = {

@@ -1,8 +1,10 @@
 import { Badge } from '@/components/ui/badge';
+import { CheckIcon, ClockIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ClusterList, ContentList, Insight, PriorityList } from '@/components/insights';
+import { ClusterShare, ReadingDistribution, highestRiskCluster } from '@/components/report-charts';
 import { Message, MismatchWarning, NotConfigured, ResultStatus, ScreenHeader, Section, formatDate, label } from '@/components/view-parts';
 import type { OverviewData, ReadResult, ReportData, ScanItem } from '@/types';
 
@@ -56,8 +58,25 @@ function ReportState<T extends { items: unknown[] }>({ result }: { result: Repor
         {status === 'failed' && <p role="alert">The latest report generation failed.{report ? ' The previous report is shown.' : ''}</p>}
         {!result.data && !result.error && <p>Report data is unavailable.</p>}
         {result.data && !report && status !== 'pending' && status !== 'processing' && status !== 'failed' && <p>No report has been generated yet.</p>}
-        {report && <p className="a11ye-overview-meta">Report generated: {formatDate(report.generated_at)}. This is a historical snapshot.{report.truncated ? ' The report is truncated.' : ''}</p>}
+        {report?.truncated && <p className="a11ye-overview-meta">The report is truncated.</p>}
     </>;
+}
+
+function StatusPill({ status }: { status: string }) {
+    const ready = status === 'Ready' || status === 'Done';
+    return <span className={`a11ye-overview-pill${ready ? ' a11ye-overview-pill-ready' : ''}`}>
+        {ready ? <CheckIcon aria-hidden="true" /> : (status === 'Queued' || status === 'Generating' || status === 'In progress') ? <ClockIcon aria-hidden="true" /> : null}{status}
+    </span>;
+}
+
+function reportStatus(result: ReportData<{ items: unknown[] }> | null) {
+    if (!result?.data || result.error) return 'Unavailable';
+    if (result.staleError) return 'Stale';
+    const status = result.data.attempt?.status;
+    if (status === 'pending') return 'Queued';
+    if (status === 'processing') return 'Generating';
+    if (status === 'failed') return 'Failed';
+    return result.data.report ? 'Ready' : 'No report';
 }
 
 function ScanTable({ scans }: { scans: ScanItem[] }) {
@@ -86,15 +105,19 @@ function ScanChart({ scans }: { scans: ScanItem[] }) {
         <figcaption>Issues found in recent completed property scans, oldest to newest. See the table for exact values.</figcaption>
         <div className="a11ye-overview-chart-plot" aria-hidden="true">
         <div className="a11ye-overview-chart-axis">{[1, .75, .5, .25, 0].map(fraction => <span key={fraction}>{(maximum * fraction).toLocaleString()}</span>)}</div>
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+        <div className="a11ye-overview-chart-graph"><svg viewBox="0 0 100 100" preserveAspectRatio="none">
+            {points.slice(1).map((point, index) => {
+                const previous = points[index];
+                if (previous.scan.total_violations === null || point.scan.total_violations === null) return null;
+                return <polygon key={`area-${point.scan.id}`} points={`${previous.x},90 ${previous.x},${y(previous.scan.total_violations)} ${point.x},${y(point.scan.total_violations)} ${point.x},90`} fill="#e0f2fe" />;
+            })}
             {[15, 33.75, 52.5, 71.25, 90].map(position => <line key={position} x1="0" x2="100" y1={position} y2={position} stroke="#e2e8f0" strokeWidth=".3" />)}
             {points.slice(1).map((point, index) => {
                 const previous = points[index];
                 if (previous.scan.total_violations === null || point.scan.total_violations === null) return null;
                 return <line key={point.scan.id} x1={previous.x} y1={y(previous.scan.total_violations)} x2={point.x} y2={y(point.scan.total_violations)} stroke="#0284c7" strokeWidth="2" vectorEffect="non-scaling-stroke" />;
             })}
-            {points.map(point => point.scan.total_violations === null ? null : <circle key={point.scan.id} cx={point.x} cy={y(point.scan.total_violations)} r=".8" fill="#0369a1" />)}
-        </svg>
+        </svg>{points.map((point, index) => point.scan.total_violations === null ? null : <span key={point.scan.id} className={`a11ye-chart-point${index === points.length - 1 ? ' a11ye-chart-point-last' : ''}`} style={{ left: `${point.x}%`, top: `${y(point.scan.total_violations)}%` }} />)}</div>
         </div>
         <div className="a11ye-overview-chart-pages" aria-hidden="true">
             <p>Pages scanned</p>
@@ -119,19 +142,23 @@ export function Overview({ data }: { data: OverviewData }) {
     const datesKnown = completedScans.every(scan => scan.completed_at && Number.isFinite(Date.parse(scan.completed_at)));
     if (datesKnown) completedScans.sort((a, b) => Date.parse(b.completed_at ?? '') - Date.parse(a.completed_at ?? ''));
     const latestScan = datesKnown ? completedScans[0] : undefined;
-    const chartScans = [...completedScans].reverse();
-    const chartable = datesKnown && chartScans.filter(scan => scan.total_violations !== null).length >= 2;
+    const chartScans = completedScans.filter(scan => scan.completed_at && Number.isFinite(Date.parse(scan.completed_at)))
+        .sort((a, b) => Date.parse(a.completed_at ?? '') - Date.parse(b.completed_at ?? ''));
+    const chartable = chartScans.some(scan => scan.total_violations !== null);
     const priorityReport = priorities?.data?.report;
     const clusterReport = clusters?.data?.report;
     const contentReport = content?.data?.report;
     const firstPriority = priorityReport?.items.reduce<(typeof priorityReport.items)[number] | null>((first, item) => !first || item.rank < first.rank ? item : first, null);
-    const largestCluster = clusterReport?.items.reduce<(typeof clusterReport.items)[number] | null>((largest, item) => !largest || item.active_issue_count > largest.active_issue_count ? item : largest, null);
+    const largestCluster = highestRiskCluster(clusterReport?.items ?? []);
     const activeScans = recentScans.filter(scan => scan.active);
     const scanStatus = !scans?.data ? 'Scan status unavailable'
         : scans.staleError ? 'Cached scan status may have changed'
             : recentScans.some(scan => scan.stalled) ? 'A recent scan may be stalled'
                 : activeScans.length ? `${activeScans.length} scan${activeScans.length === 1 ? '' : 's'} queued or running`
                     : recentScans[0]?.status === 'failed' ? 'Latest scan failed' : 'No active scans in recent history';
+    const scanPill = !scans?.data || scans.error ? 'Unavailable' : scans.staleError ? 'Stale'
+        : recentScans.some(scan => scan.stalled) ? 'Stalled' : activeScans.length ? 'In progress'
+            : recentScans[0]?.status === 'failed' ? 'Failed' : latestScan ? 'Done' : 'Unavailable';
 
     return <div className="a11ye-content a11ye-overview">
         <div className="a11ye-overview-heading">
@@ -148,7 +175,6 @@ export function Overview({ data }: { data: OverviewData }) {
                 {severities.some(severity => counts[severity] === undefined || counts[severity] === null) && <p>Severity totals were not provided.</p>}
                 <p>Counts are current when generated; scan coverage is unknown.</p>
                 <ResultWarning result={risk} />
-                <p className="a11ye-overview-meta">Generated: {risk.data.generated_at}</p>
                 <a href={links.issues}>View all issues</a>
             </Card>
             <div className="a11ye-overview-summary-side">
@@ -163,20 +189,19 @@ export function Overview({ data }: { data: OverviewData }) {
                         <h2>Issue clusters</h2><p className="a11ye-overview-number">{clusterReport ? clusterReport.items.length : '—'}</p>
                         <p>{clusterReport ? `${clusterReport.truncated ? 'At least ' : ''}${clusterReport.items.length} listed ${clusterReport.items.length === 1 ? 'cluster' : 'clusters'}` : 'Report unavailable'}</p>
                         <ResultWarning result={clusters} />
-                        {clusterReport && <p className="a11ye-overview-meta">Generated: {formatDate(clusterReport.generated_at)}</p>}
                         <a href={links.clusters}>View clusters</a>
                     </Card>
                     <Card className="a11ye-overview-card a11ye-overview-stat">
                         <h2>Content suggestions</h2><p className="a11ye-overview-number">{contentReport ? contentReport.items.length : '—'}</p>
                         <p>{contentReport ? `${contentReport.pages_analyzed} pages analyzed${contentReport.truncated ? '; suggestions truncated' : ''}` : 'Report unavailable'}</p>
                         <ResultWarning result={content} />
-                        {contentReport && <p className="a11ye-overview-meta">Generated: {formatDate(contentReport.generated_at)}</p>}
                         <a href={links.content}>View audit</a>
                     </Card>
                 </div>
                 <Card className="a11ye-overview-card a11ye-overview-warning">
-                    <h2>Page matching</h2>
-                    <p>{data.urlMismatch ? 'The property and site addresses differ. Issues may not match pages on this site.' : 'Page matching results are available in Settings diagnostics.'}</p>
+                    <span className="a11ye-overview-warning-icon" aria-hidden="true">!</span>
+                    <div><h2>Page matching</h2>
+                    <p>{data.urlMismatch ? 'The property and site addresses differ. Issues may not match pages on this site.' : 'Page matching results are available in Settings diagnostics.'}</p></div>
                     <a href={links.settings}>Check diagnostics</a>
                 </Card>
             </div>
@@ -188,7 +213,7 @@ export function Overview({ data }: { data: OverviewData }) {
             <ResultWarning result={scans} />
             {completedScans.length ? <>
                 {latestScan && <p className="a11ye-overview-strong">{formatDate(latestScan.completed_at)}: {latestScan.total_violations ?? 'unknown'} issues found on {latestScan.pages_scanned ?? 'an unknown number of'} pages (scan {latestScan.id})</p>}
-                {chartable ? <ScanChart scans={chartScans} /> : <p>A chart needs completion dates and at least two completed scans with issue totals.</p>}
+                {chartable ? <><ScanChart scans={chartScans} />{chartScans.length < completedScans.length && <p>Scans without valid completion dates are omitted from the chart.</p>}</> : <p>A chart needs at least one completed scan with a completion date and an issue total.</p>}
                 {!datesKnown && <p>Some completion dates are unavailable, so the latest scan cannot be determined.</p>}
                 <p className="a11ye-overview-meta">A lower count does not mean issues are fixed. Check pages scanned and scan settings before comparing.</p>
                 <div className="a11ye-overview-history-wide"><details><summary>View as table</summary><ScanTable scans={completedScans} /></details></div>
@@ -211,10 +236,11 @@ export function Overview({ data }: { data: OverviewData }) {
             </Card>
             <div className="a11ye-overview-insight-side">
                 <Card className="a11ye-overview-card">
-                    <h2>Largest issue cluster</h2><ReportState result={clusters} />
+                    <h2>Highest-risk cluster</h2><ReportState result={clusters} />
                     {largestCluster ? <>
                         <h3>{largestCluster.name}</h3>
                         <div className="a11ye-overview-badges">{largestCluster.severity && <Badge variant="secondary">{label(largestCluster.severity)}</Badge>}{largestCluster.priority && <Badge variant="secondary">Priority: {label(largestCluster.priority)}</Badge>}{largestCluster.owner && <Badge variant="secondary">Owner: {label(largestCluster.owner)}</Badge>}</div>
+                        <ClusterShare item={largestCluster} risk={risk} stale={Boolean(clusters?.staleError)} />
                         <p>{largestCluster.active_issue_count} active {largestCluster.active_issue_count === 1 ? 'issue' : 'issues'} across {largestCluster.active_page_count} {largestCluster.active_page_count === 1 ? 'page' : 'pages'} in the report.</p>
                         <Button asChild><a href={links.clusters}>View clusters</a></Button>
                     </> : clusterReport && <p>The latest report lists no clusters.</p>}
@@ -223,15 +249,15 @@ export function Overview({ data }: { data: OverviewData }) {
                     <Card className="a11ye-overview-card">
                         <div className="a11ye-overview-card-heading"><h2>Reading level</h2><a href={links.content}>View audit</a></div>
                         <ReportState result={content} />
-                        {contentReport && <><p className="a11ye-overview-reading">{contentReport.avg_reading_level ?? 'Not available'}</p><p>{contentReport.pages_analyzed} pages analyzed</p><p>{contentReport.avg_reading_time_seconds === null ? 'Average reading time unavailable' : `${contentReport.avg_reading_time_seconds} seconds average read`}</p><p className="a11ye-overview-meta">Reading-level distribution is unavailable.</p></>}
+                        {contentReport && <><p className="a11ye-overview-reading">{contentReport.avg_reading_level ?? 'Not available'}</p><p>{contentReport.pages_analyzed} pages analyzed</p><p>{contentReport.avg_reading_time_seconds === null ? 'Average reading time unavailable' : `${contentReport.avg_reading_time_seconds} seconds average read`}</p><ReadingDistribution metrics={contentReport.reading_metrics} /></>}
                     </Card>
                     <Card className="a11ye-overview-card a11ye-overview-reports">
                         <h2>Scans and reports</h2>
-                        <ul>
-                            <li><a href={links.scans}>Property scans</a><span>{latestScan ? `Completed ${formatDate(latestScan.completed_at)}` : datesKnown ? 'No completed scan in recent history' : 'Latest completion date unavailable'}</span></li>
-                            {[['Issue clusters', links.clusters, clusters], ['Risk priorities', links.priorities, priorities], ['Content audit', links.content, content]] .map(([name, url, result]) => {
-                                const report = typeof result === 'object' && result !== null ? result.data?.report : null;
-                                return <li key={String(name)}><a href={String(url)}>{String(name)}</a><span>{report ? `Generated ${formatDate(report.generated_at)}` : 'Report unavailable'}</span></li>;
+                        <ul role="list">
+                            <li><div><a href={links.scans}>Property scans</a><span>{latestScan ? `Completed ${formatDate(latestScan.completed_at)}` : datesKnown ? 'No completed scan in recent history' : 'Latest completion date unavailable'}</span></div><StatusPill status={scanPill} /></li>
+                            {([{ name: 'Issue clusters', url: links.clusters, result: clusters }, { name: 'Risk priorities', url: links.priorities, result: priorities }, { name: 'Content audit', url: links.content, result: content }]).map(({ name, url, result }) => {
+                                const report = result?.data?.report;
+                                return <li key={name}><div><a href={url}>{name}</a><span>{report ? `Generated ${formatDate(report.generated_at)}` : 'Report unavailable'}</span></div><StatusPill status={reportStatus(result)} /></li>;
                             })}
                         </ul>
                         <p>Reports may not reflect later changes.</p>

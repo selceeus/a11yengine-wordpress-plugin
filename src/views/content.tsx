@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Tabs } from 'radix-ui';
+import { ReadingDistribution, ReadingLevelBar, readingGrade } from '@/components/report-charts';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { CopyButton, Disclosure, IssueLinks, Report, label } from '@/components/view-parts';
@@ -95,12 +96,13 @@ export function Content({ data }: { data: ContentData }) {
                 counts.set(item.category, ordinal);
                 return { item, index, name: `${categories[item.category] ?? label(item.category) ?? 'Other'} ${ordinal}` };
             });
+            const maximumGrade = Math.max(0, ...currentReport.reading_metrics.map(metric => readingGrade(metric.reading_level) ?? 0));
             return <>
                 <div className="a11ye-content-audit-summary">
                     <section className="a11ye-clusters-card a11ye-clusters-dark"><h2>Suggestions{currentReport.truncated ? ' shown' : ''}</h2><p className="a11ye-clusters-total">{suggestions.length}</p></section>
                     <section className="a11ye-clusters-card"><h2>Pages analyzed</h2><p className="a11ye-clusters-stat-number">{currentReport.pages_analyzed}</p></section>
                     <section className="a11ye-clusters-card"><h2>Average reading time</h2><p className="a11ye-clusters-stat-number">{currentReport.avg_reading_time_seconds ?? 'Not available'}</p>{currentReport.avg_reading_time_seconds !== null && <p>seconds</p>}</section>
-                    <section className="a11ye-clusters-card a11ye-clusters-highlight"><h2>Average reading level</h2><p className="a11ye-content-audit-level">{currentReport.avg_reading_level || 'Not available'}</p></section>
+                    <section className="a11ye-clusters-card a11ye-clusters-highlight"><h2>Average reading level</h2><p className="a11ye-content-audit-level">{currentReport.avg_reading_level || 'Not available'}</p><ReadingDistribution metrics={currentReport.reading_metrics} compact /></section>
                 </div>
                 <Tabs.Root defaultValue="suggestions">
                     <Tabs.List className="a11ye-content-tabs" aria-label="Content audit sections">
@@ -116,13 +118,13 @@ export function Content({ data }: { data: ContentData }) {
                         </article>)}</div> : <p>This report has no suggestions. This does not confirm that the site is accessible.</p>}
                     </Tabs.Content>
                     <Tabs.Content value="metrics" className="a11ye-content-audit-panel">
-                        <section className="a11ye-clusters-card"><h2>Reading metrics</h2><p>Only the reading metrics included in this report are listed.</p>
+                        <section className="a11ye-clusters-card"><h2>Reading metrics</h2><p>Only the reading metrics included in this report are listed.{maximumGrade > 0 && ` Bars compare recognized grades with the highest listed grade (${maximumGrade}).`}</p>
                             {currentReport.reading_metrics.length ? <Table containerLabel="Scrollable reading metrics" role="table">
                                 <TableCaption>Reading metrics by page</TableCaption>
                                 <TableHeader role="rowgroup"><TableRow role="row">{['Page', 'Reading level', 'Reading time', 'Words'].map(title => <TableHead key={title} scope="col" role="columnheader">{title}</TableHead>)}</TableRow></TableHeader>
                                 <TableBody role="rowgroup">{currentReport.reading_metrics.map((metric, index) => <TableRow key={`${metric.page_url}-${index}`} role="row">
                                     <TableHead scope="row" role="rowheader"><span className="a11ye-clusters-cell-label" aria-hidden="true">Page</span><span>{metric.page_url}</span></TableHead>
-                                    <TableCell role="cell"><span className="a11ye-clusters-cell-label" aria-hidden="true">Reading level</span><span>{metric.reading_level ?? 'Not available'}</span></TableCell>
+                                    <TableCell role="cell"><span className="a11ye-clusters-cell-label" aria-hidden="true">Reading level</span><ReadingLevelBar level={metric.reading_level} maximum={maximumGrade} /></TableCell>
                                     <TableCell role="cell"><span className="a11ye-clusters-cell-label" aria-hidden="true">Reading time</span><span>{metric.reading_time ?? 'Not available'}</span></TableCell>
                                     <TableCell role="cell"><span className="a11ye-clusters-cell-label" aria-hidden="true">Words</span><span>{metric.word_count ?? 'Not available'}</span></TableCell>
                                 </TableRow>)}</TableBody>
