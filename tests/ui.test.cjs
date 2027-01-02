@@ -383,7 +383,7 @@ test('admin submenu navigation replaces only the plugin view and supports histor
         });
         await page.goto(links.overview);
         await load(page, [['a11ye-overview', overview]], `${adminMenu}<main id="wordpress-content"></main>`);
-        await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
+        await page.getByRole('heading', { name: 'Accessibility overview', exact: true }).waitFor();
         await page.evaluate(() => { window.navigationSentinel = 42; });
         const submenu = page.locator('#adminmenu');
         await submenu.getByRole('link', { name: 'settings', exact: true }).press('Enter');
@@ -393,7 +393,7 @@ test('admin submenu navigation replaces only the plugin view and supports histor
         assert.equal(await submenu.getByRole('link', { name: 'settings', exact: true }).getAttribute('aria-current'), 'page');
         assert.equal(await page.getByRole('heading', { name: 'Settings', exact: true }).evaluate(element => element.getRootNode().activeElement === element), true);
         await page.goBack();
-        await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
+        await page.getByRole('heading', { name: 'Accessibility overview', exact: true }).waitFor();
         assert.equal(page.url(), links.overview);
         await page.goForward();
         await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
@@ -494,7 +494,7 @@ test('failed and superseded admin navigation never replace the current screen', 
         await page.route(links.overview, route => route.fulfill({ contentType: 'text/html', body: adminDocument(overview) }));
         await page.goto(links.overview);
         await load(page, [['a11ye-overview', overview]], adminMenu);
-        await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
+        await page.getByRole('heading', { name: 'Accessibility overview', exact: true }).waitFor();
         for (const response of [
             { status: 500, contentType: 'text/html', body: '<title>Error</title>' },
             { contentType: 'text/html', body: '<title>Log in</title>' },
@@ -507,7 +507,7 @@ test('failed and superseded admin navigation never replace the current screen', 
             await error.waitFor();
             assert.equal(await error.evaluate(element => element.getRootNode().activeElement === element), true);
             assert.equal(page.url(), links.overview);
-            assert.equal(await page.getByRole('heading', { name: 'Overview', exact: true }).count(), 1);
+            assert.equal(await page.getByRole('heading', { name: 'Accessibility overview', exact: true }).count(), 1);
             assert.equal(await page.getByRole('link', { name: 'Open the requested screen with a full page load' }).getAttribute('href'), links.settings);
             await page.unroute(links.settings);
         }
@@ -666,7 +666,7 @@ test('overview uses the shared navigation and screen heading', async () => {
     try {
         const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
         await load(page, [['a11ye-overview', overview]]);
-        await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
+        await page.getByRole('heading', { name: 'Accessibility overview', exact: true }).waitFor();
         assert.equal(await page.getByRole('link', { name: 'A11yEngine overview' }).count(), 1);
         const menu = page.getByRole('button', { name: /Menu.*Overview/ });
         const navigation = page.getByRole('navigation', { name: 'A11yEngine' });
@@ -724,12 +724,12 @@ for (const riskScore of [109425, null]) {
                 ...overview,
                 risk: result({ ...overview.risk.data, risk_score: riskScore, snapshot_date: riskScore === null ? null : '2026-12-29' }),
             }]]);
-            const summary = page.locator('[data-slot="card"]').filter({ has: page.getByRole('heading', { name: 'Active issues by severity' }) });
+            const summary = page.locator('[data-slot="card"]').filter({ has: page.getByRole('heading', { name: 'Active issues', exact: true }) });
             await summary.waitFor();
             assert.deepEqual(await summary.locator('dl > div').evaluateAll(items => Object.fromEntries(items.map(item => [
                 item.querySelector('dt').textContent.trim(),
                 item.querySelector('dd').textContent.trim(),
-            ]))), { High: '3 high issues', Total: '3 active issues' });
+            ]))), { Critical: '—Not available', High: '3 high issues', Medium: '—Not available', Low: '—Not available' });
             assert.doesNotMatch(await page.locator('#a11ye-overview').evaluate(host => host.shadowRoot.textContent), /Risk score|risk snapshot|snapshot date|109425|2026-12-29/i);
             assert.match(await summary.textContent(), /current when generated/);
         } finally {
@@ -763,7 +763,7 @@ test('shadcn views retain secure form contracts, escape remote text, and isolate
         assert.equal(await page.locator('#sentinel').evaluate(el => getComputedStyle(el).color), 'rgb(0, 128, 0)');
         assert.notEqual(await page.getByRole('button', { name: 'Save connection' }).evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(255, 0, 0)');
         assert.equal(await page.locator('#a11ye-overview').getByRole('button', { name: 'Queue Scan' }).count(), 1);
-        assert.equal(await page.getByRole('heading', { name: 'Active issues by severity' }).count(), 1);
+        assert.equal(await page.getByRole('heading', { name: 'Active issues', exact: true }).count(), 1);
         assert.equal(await page.locator('#a11ye-overview').evaluate(host => {
             const root = host.shadowRoot;
             const box = root.querySelector('.a11ye-content');
@@ -838,8 +838,8 @@ test('overview actions update React state without navigation, block duplicate re
         await overviewHost.locator('form').first().evaluate(form => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
         assert.equal(submitted.length, 1);
         release();
-        const summary = page.locator('[data-slot="card"]').filter({ has: page.getByRole('heading', { name: 'Active issues by severity' }) });
-        await summary.locator('dd').filter({ hasText: /^4 (high|active) issues$/ }).first().waitFor();
+        const summary = page.locator('[data-slot="card"]').filter({ has: page.getByRole('heading', { name: 'Active issues', exact: true }) });
+        await summary.getByRole('link', { name: '4 high issues' }).waitFor();
         assert.equal(await page.getByText('Risk score: 42', { exact: true }).count(), 0);
         await page.getByRole('status').filter({ hasText: 'Data refreshed.' }).waitFor();
         assert.equal(await page.evaluate(() => document.querySelector('#a11ye-overview').shadowRoot.activeElement?.textContent), 'Data refreshed.');
@@ -977,7 +977,7 @@ async function assertAccessible(page, id) {
     assert.deepEqual(audit.violations.map(item => item.id), []);
 }
 
-test('overview surfaces scan status, next fixes, clusters and content tasks', async () => {
+test('overview surfaces scan history, priority, cluster and reading summaries', async () => {
     const browser = await chromium.launch();
     try {
         const page = await browser.newPage({ viewport: { width: 320, height: 800 } });
@@ -986,15 +986,72 @@ test('overview surfaces scan status, next fixes, clusters and content tasks', as
             scans: history([scanItem({ status: 'completed', active: false, pages_scanned: 8, completed_at: '2026-12-01T00:00:00Z' })]),
             priorities: screens.priorities.result, clusters: screens.clusters.result, content: screens.content.result,
         }]]);
-        for (const name of ['Scan status', 'Recommended next fixes', 'High-impact issue clusters', 'Content tasks']) {
+        for (const name of ['Scan history', 'Fix first', 'Largest issue cluster', 'Reading level', 'Scans and reports']) {
             await page.getByRole('heading', { name }).waitFor();
         }
-        await page.getByText(/Last completed site scan: .+ 8 pages scanned/).waitFor();
-        await page.getByText('1. Add alt text').waitFor();
-        await page.getByText('1 active issue on 1 page').waitFor();
-        await page.getByText('Image lacks alt text.').waitFor();
+        await page.getByText('8 pages scanned', { exact: true }).waitFor();
+        await page.getByRole('heading', { name: 'Add alt text' }).waitFor();
+        await page.getByText('1 active issue across 1 page in the report.').waitFor();
+        await page.getByText('Grade 9', { exact: true }).waitFor();
         assert.equal(await page.evaluate(() => window.injected), undefined);
         await assertAccessible(page, '#a11ye-overview');
+    } finally {
+        await browser.close();
+    }
+});
+
+test('overview distinguishes historical scans and incomplete or stale reports', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ viewport: { width: 1240, height: 800 } });
+        const clusterResult = screens.clusters.result;
+        await load(page, [['a11ye-overview', {
+            ...overview, notice: null,
+            scans: history([
+                scanItem({ id: 20 }),
+                scanItem({ id: 19, status: 'completed', active: false, total_violations: 2, completed_at: '2026-12-03T00:00:00Z' }),
+                scanItem({ id: 18, status: 'completed', active: false, total_violations: null, completed_at: '2026-12-02T00:00:00Z' }),
+                scanItem({ id: 17, status: 'completed', active: false, total_violations: 5, completed_at: '2026-12-01T00:00:00Z' }),
+            ]),
+            priorities: { data: null, error: 'Priorities unavailable.', staleError: null, fetchedAt: null },
+            clusters: { ...clusterResult, staleError: 'Network failed.', data: { ...clusterResult.data, report: { ...clusterResult.data.report, truncated: true } } },
+            content: result({ attempt: { status: 'failed' }, report: null }),
+        }]]);
+        await page.getByText('1 scan queued or running').waitFor();
+        await page.getByText('At least 1 listed cluster').waitFor();
+        assert.ok(await page.getByRole('alert').filter({ hasText: 'Refresh failed: Network failed.' }).count() > 0);
+        await page.getByRole('alert').filter({ hasText: 'Priorities unavailable.' }).waitFor();
+        await page.getByRole('alert').filter({ hasText: 'The latest report generation failed.' }).waitFor();
+        await page.getByText('A lower count does not mean issues are fixed.', { exact: false }).waitFor();
+        assert.equal(await page.locator('.a11ye-overview-chart svg line').count(), 5);
+        assert.equal(await page.locator('.a11ye-overview-chart-bar').count(), 3);
+        await page.getByText('View as table').focus();
+        await page.keyboard.press('Enter');
+        const table = page.getByRole('table', { name: 'Recent completed property scans' });
+        assert.equal(await table.getByRole('rowheader', { name: '20' }).count(), 0);
+        assert.equal(await table.getByRole('rowheader', { name: '18' }).count(), 1);
+        await table.getByText('Not available').first().waitFor();
+        assert.equal(await page.getByRole('link', { name: '3 high issues' }).getAttribute('href'), `${links.issues}&severity=high`);
+        await assertAccessible(page, '#a11ye-overview');
+    } finally {
+        await browser.close();
+    }
+});
+
+test('overview does not infer a latest scan when completion dates are missing', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        await load(page, [['a11ye-overview', {
+            ...overview, notice: null,
+            scans: history([
+                scanItem({ id: 1, status: 'completed', active: false, total_violations: 4, completed_at: null }),
+                scanItem({ id: 2, status: 'completed', active: false, total_violations: 2, completed_at: '2026-12-01T00:00:00Z' }),
+            ]),
+        }]]);
+        await page.getByText('Some completion dates are unavailable, so the latest scan cannot be determined.').waitFor();
+        assert.equal(await page.locator('.a11ye-overview-chart').count(), 0);
+        assert.equal(await page.getByRole('heading', { name: 'Found in scan 2' }).count(), 0);
     } finally {
         await browser.close();
     }
