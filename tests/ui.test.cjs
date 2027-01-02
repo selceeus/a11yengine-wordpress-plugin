@@ -551,7 +551,7 @@ test('cluster drill-down preserves focus and labels incomplete issue lists', asy
             statusAction: { ajaxUrl: shared.ajaxUrl, nonce: 'status-change-nonce' },
             result: report({ issues_analyzed: 50, items: [other, cluster] }),
         }]]);
-        const largest = page.getByRole('heading', { name: 'Largest listed cluster' }).locator('..');
+        const largest = page.getByRole('heading', { name: 'Highest-risk cluster' }).locator('../..');
         assert.match(await largest.textContent(), /Images without alternatives/);
         await assertAccessible(page, '#a11ye-clusters');
         const trigger = page.getByRole('button', { name: 'View cluster Images without alternatives' });
@@ -1060,6 +1060,66 @@ test('WebMCP exposes page-scoped read-only tools only when configured', async ()
     }
 });
 
+test('admin controls follow the handoff styling and navigation icons', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ viewport: { width: 1240, height: 800 } });
+        await load(page, [['a11ye-overview', { ...overview, priorities: screens.priorities.result, clusters: screens.clusters.result }]]);
+        const styles = locator => locator.evaluate(element => {
+            const style = getComputedStyle(element);
+            return { height: element.getBoundingClientRect().height, radius: style.borderRadius, border: style.borderTopWidth, background: style.backgroundColor, color: style.color };
+        });
+        const settle = locator => locator.evaluate(async element => {
+            getComputedStyle(element).backgroundColor;
+            await Promise.all(element.getAnimations().map(animation => animation.finished));
+        });
+        const outline = { height: 44, radius: '8px', border: '1px', background: 'rgb(255, 255, 255)', color: 'rgb(10, 10, 10)' };
+        const primary = { height: 44, radius: '8px', border: '1px', background: 'rgb(15, 23, 42)', color: 'rgb(255, 255, 255)' };
+        const refresh = page.getByRole('button', { name: 'Refresh Data' });
+        const queue = page.getByRole('button', { name: 'Queue Scan' });
+        const preview = page.getByRole('link', { name: 'Preview locations' });
+        const priorities = page.getByRole('link', { name: 'View priorities' });
+        const cluster = page.locator('.a11ye-overview-card').getByRole('link', { name: 'View clusters' }).last();
+        await preview.waitFor();
+        for (const width of [390, 768, 1240]) {
+            await page.setViewportSize({ width, height: 800 });
+            for (const control of [refresh, priorities]) assert.deepEqual(await styles(control), outline);
+            for (const control of [queue, preview, cluster]) assert.deepEqual(await styles(control), primary);
+            if (width < 1000) assert.deepEqual(await styles(page.getByRole('button', { name: /Menu.*Overview/ })), outline);
+        }
+        await refresh.hover();
+        await settle(refresh);
+        assert.equal((await styles(refresh)).background, 'rgb(241, 245, 249)');
+        await queue.hover();
+        await settle(queue);
+        assert.equal((await styles(queue)).background, 'rgb(30, 41, 59)');
+        await page.mouse.move(0, 0);
+        const command = page.getByRole('button', { name: 'Command', exact: true });
+        assert.equal((await styles(command)).background, 'rgba(0, 0, 0, 0)');
+        await command.click();
+        await settle(command);
+        assert.equal((await styles(command)).background, 'rgb(241, 245, 249)');
+        await page.keyboard.press('Escape');
+        await queue.click();
+        const dialog = page.getByRole('dialog', { name: 'Queue a property scan?' });
+        assert.deepEqual(await styles(dialog.getByRole('button', { name: 'Cancel' })), outline);
+        assert.deepEqual(await styles(dialog.getByRole('button', { name: 'Confirm and queue scan' })), primary);
+        await page.keyboard.press('Escape');
+        const navigation = page.getByRole('navigation', { name: 'A11yEngine' });
+        for (const [name, selector] of [['Overview', '.lucide-square-menu'], ['Issues', '.lucide-circle-alert'], ['Issue Clusters', 'svg svg'], ['Risk Priorities', '.lucide-shield-check'], ['Content Audit', '.lucide-square-check'], ['Scans', '.lucide-scan circle'], ['Settings', 'svg circle']]) {
+            assert.ok(await navigation.getByRole('link', { name, exact: true }).locator(selector).count(), `${name} icon`);
+            assert.equal(await navigation.getByRole('link', { name, exact: true }).locator('svg').first().getAttribute('aria-hidden'), 'true');
+        }
+        await load(page, [['a11ye-clusters', screens.clusters]]);
+        const viewCluster = page.getByRole('button', { name: 'View cluster' });
+        await viewCluster.hover();
+        await settle(viewCluster);
+        assert.equal((await styles(viewCluster)).background, 'rgb(241, 245, 249)');
+    } finally {
+        await browser.close();
+    }
+});
+
 test('overview uses the shared navigation and screen heading', async () => {
     const browser = await chromium.launch();
     try {
@@ -1075,6 +1135,7 @@ test('overview uses the shared navigation and screen heading', async () => {
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `header overflows at ${width}px`);
             assert.equal(await menu.isVisible(), width < 1000, `menu visibility at ${width}px`);
             assert.equal(await navigation.isVisible(), width >= 1000, `navigation visibility at ${width}px`);
+            assert.ok(await navigation.locator('a').evaluateAll(links => links.every(link => getComputedStyle(link).borderRadius === '0px')), `navigation link corners at ${width}px`);
             const { menuTop, navigationTop, actionsTop, logoWidth } = await page.evaluate(() => {
                 const root = document.querySelector('#a11ye-overview').shadowRoot;
                 const menu = root.querySelector('.a11ye-admin-menu-trigger');
@@ -1097,6 +1158,11 @@ test('overview uses the shared navigation and screen heading', async () => {
         const overviewLink = navigation.getByRole('link', { name: 'Overview' });
         assert.equal(await overviewLink.getAttribute('aria-current'), 'page');
         assert.equal(await menu.getAttribute('aria-expanded'), 'true');
+        const navPositions = await navigation.locator('a').evaluateAll(elements => elements.map(element => {
+            const { top, height } = element.getBoundingClientRect();
+            return { top, height };
+        }));
+        assert.ok(navPositions.every((item, index) => item.height === 44 && (index === 0 || item.top === navPositions[index - 1].top + 44)));
         await overviewLink.press('Escape');
         assert.equal(await menu.getAttribute('aria-expanded'), 'false');
         assert.equal(await menu.evaluate(element => element.getRootNode().activeElement === element), true);
@@ -1512,72 +1578,6 @@ async function assertAccessible(page, id) {
     assert.deepEqual(audit.violations.map(item => item.id), []);
 }
 
-test('overview surfaces scan history, priority, cluster and reading summaries', async () => {
-    const browser = await chromium.launch();
-    try {
-        const page = await browser.newPage({ viewport: { width: 320, height: 800 } });
-        await load(page, [['a11ye-overview', {
-            ...overview, notice: null,
-            scans: history([scanItem({ status: 'completed', active: false, pages_scanned: 8, completed_at: '2026-12-01T00:00:00Z' })]),
-            priorities: screens.priorities.result, clusters: screens.clusters.result, content: screens.content.result,
-        }]]);
-        for (const name of ['Scan history', 'Fix first', 'Largest issue cluster', 'Reading level', 'Scans and reports']) {
-            await page.getByRole('heading', { name }).waitFor();
-        }
-        await page.getByText('8 pages scanned', { exact: true }).waitFor();
-        await page.getByRole('heading', { name: 'Add alt text' }).waitFor();
-        await page.getByText('1 active issue across 1 page in the report.').waitFor();
-        await page.getByText('Grade 9', { exact: true }).waitFor();
-        assert.equal(await page.evaluate(() => window.injected), undefined);
-        await assertAccessible(page, '#a11ye-overview');
-    } finally {
-        await browser.close();
-    }
-});
-
-test('overview distinguishes historical scans and incomplete or stale reports', async () => {
-    const browser = await chromium.launch();
-    try {
-        const page = await browser.newPage({ viewport: { width: 1240, height: 800 } });
-        const clusterResult = screens.clusters.result;
-        await load(page, [['a11ye-overview', {
-            ...overview, notice: null,
-            scans: history([
-                scanItem({ id: 20 }),
-                scanItem({ id: 19, status: 'completed', active: false, total_violations: 2, completed_at: '2026-12-03T00:00:00Z' }),
-                scanItem({ id: 18, status: 'completed', active: false, total_violations: null, completed_at: '2026-12-02T00:00:00Z' }),
-                scanItem({ id: 17, status: 'completed', active: false, total_violations: 5, completed_at: '2026-12-01T00:00:00Z' }),
-            ]),
-            priorities: { data: null, error: 'Priorities unavailable.', staleError: null, fetchedAt: null },
-            clusters: { ...clusterResult, staleError: 'Network failed.', data: { ...clusterResult.data, report: { ...clusterResult.data.report, truncated: true } } },
-            content: result({ attempt: { status: 'failed' }, report: null }),
-        }]]);
-        await page.getByText('1 scan queued or running').waitFor();
-        await page.getByText('At least 1 listed cluster').waitFor();
-        assert.ok(await page.getByRole('alert').filter({ hasText: 'Refresh failed: Network failed.' }).count() > 0);
-        await page.getByRole('alert').filter({ hasText: 'Priorities unavailable.' }).waitFor();
-        await page.getByRole('alert').filter({ hasText: 'The latest report generation failed.' }).waitFor();
-        await page.getByText('A lower count does not mean issues are fixed.', { exact: false }).waitFor();
-        assert.equal(await page.locator('.a11ye-overview-chart svg line').count(), 5);
-        assert.equal(await page.locator('.a11ye-overview-chart-bar').count(), 3);
-        await page.getByText('View as table').focus();
-        await page.keyboard.press('Enter');
-        const table = page.getByRole('table', { name: 'Recent completed property scans' });
-        assert.equal(await table.getByRole('rowheader', { name: '20' }).count(), 0);
-        assert.equal(await table.getByRole('rowheader', { name: '18' }).count(), 1);
-        await table.getByText('Not available').first().waitFor();
-        assert.equal(await page.getByRole('link', { name: '3 high issues' }).getAttribute('href'), `${links.issues}&severity=high`);
-        await assertAccessible(page, '#a11ye-overview');
-    } finally {
-        await browser.close();
-    }
-});
-
-test('overview does not infer a latest scan when completion dates are missing', async () => {
-    const browser = await chromium.launch();
-    try {
-        const page = await browser.newPage();
-        await load(page, [['a11ye-overview', {
 test('designed data tables preserve padding and vertically center cells at every viewport', async () => {
     const browser = await chromium.launch();
     try {
@@ -1641,6 +1641,72 @@ test('designed data tables preserve padding and vertically center cells at every
     }
 });
 
+test('overview surfaces scan history, priority, cluster and reading summaries', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ viewport: { width: 320, height: 800 } });
+        await load(page, [['a11ye-overview', {
+            ...overview, notice: null,
+            scans: history([scanItem({ status: 'completed', active: false, pages_scanned: 8, completed_at: '2026-12-01T00:00:00Z' })]),
+            priorities: screens.priorities.result, clusters: screens.clusters.result, content: screens.content.result,
+        }]]);
+        for (const name of ['Scan history', 'Fix first', 'Highest-risk cluster', 'Reading level', 'Scans and reports']) {
+            await page.getByRole('heading', { name }).waitFor();
+        }
+        await page.getByText('8 pages scanned', { exact: true }).waitFor();
+        await page.getByRole('heading', { name: 'Add alt text' }).waitFor();
+        await page.getByText('1 active issue across 1 page in the report.').waitFor();
+        await page.getByText('Grade 9', { exact: true }).waitFor();
+        assert.equal(await page.evaluate(() => window.injected), undefined);
+        await assertAccessible(page, '#a11ye-overview');
+    } finally {
+        await browser.close();
+    }
+});
+
+test('overview distinguishes historical scans and incomplete or stale reports', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ viewport: { width: 1240, height: 800 } });
+        const clusterResult = screens.clusters.result;
+        await load(page, [['a11ye-overview', {
+            ...overview, notice: null,
+            scans: history([
+                scanItem({ id: 20 }),
+                scanItem({ id: 19, status: 'completed', active: false, total_violations: 2, completed_at: '2026-12-03T00:00:00Z' }),
+                scanItem({ id: 18, status: 'completed', active: false, total_violations: null, completed_at: '2026-12-02T00:00:00Z' }),
+                scanItem({ id: 17, status: 'completed', active: false, total_violations: 5, completed_at: '2026-12-01T00:00:00Z' }),
+            ]),
+            priorities: { data: null, error: 'Priorities unavailable.', staleError: null, fetchedAt: null },
+            clusters: { ...clusterResult, staleError: 'Network failed.', data: { ...clusterResult.data, report: { ...clusterResult.data.report, truncated: true } } },
+            content: result({ attempt: { status: 'failed' }, report: null }),
+        }]]);
+        await page.getByText('1 scan queued or running').waitFor();
+        await page.getByText('At least 1 listed cluster').waitFor();
+        assert.ok(await page.getByRole('alert').filter({ hasText: 'Refresh failed: Network failed.' }).count() > 0);
+        await page.getByRole('alert').filter({ hasText: 'Priorities unavailable.' }).waitFor();
+        await page.getByRole('alert').filter({ hasText: 'The latest report generation failed.' }).waitFor();
+        await page.getByText('A lower count does not mean issues are fixed.', { exact: false }).waitFor();
+        assert.equal(await page.locator('.a11ye-overview-chart svg line').count(), 5);
+        assert.equal(await page.locator('.a11ye-overview-chart-bar').count(), 3);
+        await page.getByText('View as table').focus();
+        await page.keyboard.press('Enter');
+        const table = page.getByRole('table', { name: 'Recent completed property scans' });
+        assert.equal(await table.getByRole('rowheader', { name: '20' }).count(), 0);
+        assert.equal(await table.getByRole('rowheader', { name: '18' }).count(), 1);
+        await table.getByText('Not available').first().waitFor();
+        assert.equal(await page.getByRole('link', { name: '3 high issues' }).getAttribute('href'), `${links.issues}&severity=high`);
+        await assertAccessible(page, '#a11ye-overview');
+    } finally {
+        await browser.close();
+    }
+});
+
+test('overview does not infer a latest scan when completion dates are missing', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        await load(page, [['a11ye-overview', {
             ...overview, notice: null,
             scans: history([
                 scanItem({ id: 1, status: 'completed', active: false, total_violations: 4, completed_at: null }),
@@ -1648,8 +1714,187 @@ test('designed data tables preserve padding and vertically center cells at every
             ]),
         }]]);
         await page.getByText('Some completion dates are unavailable, so the latest scan cannot be determined.').waitFor();
-        assert.equal(await page.locator('.a11ye-overview-chart').count(), 0);
+        await page.getByText('Scans without valid completion dates are omitted from the chart.').waitFor();
+        assert.equal(await page.locator('.a11ye-overview-chart .a11ye-chart-point').count(), 1);
         assert.equal(await page.getByRole('heading', { name: 'Found in scan 2' }).count(), 0);
+    } finally {
+        await browser.close();
+    }
+});
+
+test('reading charts use recognized included metrics and show exact counts at every viewport', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ viewport: { width: 1240, height: 800 } });
+        const levels = ['Grade 3 (Flesch-Kincaid)', 'Grade 7', 'Grade 8', 'Grade 9', 'Grade 10', 'Grade 11', 'Grade 12', 'Grade 15', null, 'Advanced'];
+        const metrics = levels.map((reading_level, index) => ({ page_url: `https://example.test/page-${index}`, reading_level, reading_time: null, word_count: null }));
+        const content = report({ ...screens.content.result.data.report, pages_analyzed: 50, reading_metrics: metrics });
+        await load(page, [['a11ye-content', { ...screens.content, result: content }]]);
+        const distribution = page.locator('.a11ye-reading-distribution');
+        await distribution.getByText('Reading-level distribution for 8 included page metrics.').waitFor();
+        for (const [label, count] of [['Grade 1 to 6', 1], ['Grade 7 to 8', 2], ['Grade 9 to 10', 2], ['Grade 11 to 12', 2], ['Grade 13 and up', 1]]) {
+            assert.equal(await distribution.getByRole('listitem').filter({ hasText: `${label}: ${count}` }).count(), 1);
+        }
+        await distribution.getByText('2 included metrics have an unavailable or unrecognized reading level and are excluded.').waitFor();
+        assert.deepEqual(await distribution.locator('.a11ye-reading-distribution-bar > span').evaluateAll(spans => spans.map(span => Number(span.style.flexGrow))), [1, 2, 2, 2, 1]);
+        const metricsTab = page.getByRole('tab', { name: 'Reading metrics (10 shown)' });
+        await metricsTab.focus();
+        await page.keyboard.press('Enter');
+        await metricsTab.hover();
+        await page.waitForFunction(() => {
+            const tab = document.querySelector('#a11ye-content').shadowRoot.querySelector('[role="tab"][aria-selected="true"]');
+            return getComputedStyle(tab).backgroundColor === 'rgb(15, 23, 42)' && getComputedStyle(tab).color === 'rgb(255, 255, 255)';
+        });
+        assert.deepEqual(await metricsTab.evaluate(el => ({ color: getComputedStyle(el).color, background: getComputedStyle(el).backgroundColor })), { color: 'rgb(255, 255, 255)', background: 'rgb(15, 23, 42)' });
+        const table = page.getByRole('table', { name: 'Reading metrics by page' });
+        const rows = table.getByRole('row');
+        assert.equal(await rows.nth(1).locator('.a11ye-reading-level-track > span').evaluate(el => el.style.width), '20%');
+        assert.equal(await rows.nth(8).locator('.a11ye-reading-level-track > span').evaluate(el => el.style.width), '100%');
+        assert.equal(await rows.nth(9).locator('.a11ye-reading-level-track').count(), 0);
+        assert.equal(await rows.nth(10).locator('.a11ye-reading-level-track').count(), 0);
+        for (const width of [320, 390, 768, 1240]) {
+            await page.setViewportSize({ width, height: 800 });
+            await assertAccessible(page, '#a11ye-content');
+        }
+
+        await load(page, [['a11ye-overview', { ...overview, notice: null, content }]]);
+        await page.locator('.a11ye-reading-distribution').getByText('Reading-level distribution for 8 included page metrics.').waitFor();
+        assert.equal(await page.locator('.a11ye-reading-distribution li').count(), 5);
+    } finally {
+        await browser.close();
+    }
+});
+
+test('reading and cluster charts do not invent unavailable values', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        const metrics = [{ page_url: 'https://example.test/', reading_level: 'Unknown', reading_time: null, word_count: null }];
+        const content = report({ ...screens.content.result.data.report, reading_metrics: metrics });
+        await load(page, [['a11ye-content', { ...screens.content, result: content }]]);
+        await page.getByText('Reading-level distribution is unavailable for the included metrics.').waitFor();
+        assert.equal(await page.locator('.a11ye-reading-distribution-bar').count(), 0);
+        await load(page, [['a11ye-clusters', screens.clusters]]);
+        await page.getByText('Cluster share is unavailable:', { exact: false }).waitFor();
+        assert.equal(await page.locator('.a11ye-cluster-share-track').count(), 0);
+    } finally {
+        await browser.close();
+    }
+});
+
+test('routine timestamps are plain text while report refresh errors stay visible', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+        for (const name of ['clusters', 'priorities', 'content']) {
+            const data = screens[name];
+            const current = { ...data, result: { ...data.result, data: { ...data.result.data, generated_at: '2027-01-02T12:12:45.472020Z', report: { ...data.result.data.report, generated_at: '2027-01-01T22:25:22Z' } } } };
+            await load(page, [['a11ye-screen', current]]);
+            const fetched = page.getByText('Fetched:', { exact: false });
+            const generated = page.getByText('Report generated:', { exact: false });
+            assert.equal(await fetched.isVisible(), true);
+            assert.equal(await generated.isVisible(), true);
+            assert.equal(await page.getByText('Data details', { exact: true }).count(), 0);
+            assert.equal(await fetched.locator('xpath=ancestor::details').count(), 0);
+            for (const width of [1240, 768, 390, 320]) {
+                await page.setViewportSize({ width, height: 800 });
+                await assertAccessible(page, '#a11ye-screen');
+            }
+            await load(page, [['a11ye-screen', { ...current, result: { ...current.result, staleError: 'Network failed.' } }]]);
+            assert.equal(await page.getByRole('alert').filter({ hasText: 'Refresh failed: Network failed.' }).isVisible(), true);
+            assert.equal(await page.getByText('Fetched:', { exact: false }).isVisible(), true);
+        }
+    } finally {
+        await browser.close();
+    }
+});
+
+test('overview report pills show actual states and the page matching icon matches the handoff', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        const completed = scanItem({ status: 'completed', active: false, total_violations: 3, completed_at: '2027-01-01T22:25:22Z' });
+        const ready = { ...overview, notice: null, scans: history([completed]), clusters: screens.clusters.result, priorities: screens.priorities.result, content: screens.content.result };
+        const variants = [
+            [ready, ['Done', 'Ready', 'Ready', 'Ready']],
+            [{ ...ready, scans: history([scanItem()]), clusters: { ...ready.clusters, data: { ...ready.clusters.data, attempt: { status: 'pending' } } }, priorities: { ...ready.priorities, data: { ...ready.priorities.data, attempt: { status: 'failed' } } }, content: { ...ready.content, data: { ...ready.content.data, attempt: { status: 'processing' } } } }, ['In progress', 'Queued', 'Failed', 'Generating']],
+            [{ ...ready, scans: { ...ready.scans, staleError: 'Network failed.' }, clusters: { ...ready.clusters, staleError: 'Network failed.' }, priorities: null, content: { ...ready.content, data: { ...ready.content.data, report: null } } }, ['Stale', 'Stale', 'Unavailable', 'No report']],
+        ];
+        for (const [data, expected] of variants) {
+            await load(page, [['a11ye-overview', data]]);
+            assert.deepEqual(await page.locator('.a11ye-overview-reports .a11ye-overview-pill').allTextContents(), expected);
+            assert.equal(await page.locator('.a11ye-overview-warning-icon').getAttribute('aria-hidden'), 'true');
+            assert.equal(await page.locator('.a11ye-overview-warning-icon').textContent(), '!');
+            assert.equal(await page.locator('.a11ye-overview-warning-icon').evaluate(icon => icon.getBoundingClientRect().left < icon.nextElementSibling.getBoundingClientRect().left), true);
+        }
+        await load(page, [['a11ye-overview', ready]]);
+        assert.equal(await page.locator('.a11ye-overview-pill-ready svg').count(), 4);
+        for (const width of [1240, 768, 390, 320]) {
+            await page.setViewportSize({ width, height: 800 });
+            await assertAccessible(page, '#a11ye-overview');
+        }
+    } finally {
+        await browser.close();
+    }
+});
+
+test('highest risk cluster bars use current totals and retain honest unavailable states and focus', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        const original = screens.clusters.result.data.report.items[0];
+        const critical = { ...original, name: 'Critical gallery', severity: 'critical', priority: 'high', active_issue_count: 2 };
+        const larger = { ...original, name: 'Larger low risk cluster', severity: 'low', active_issue_count: 100 };
+        const clusters = report({ issues_analyzed: 999, items: [larger, { ...critical, name: 'Lower priority gallery', priority: 'low' }, critical] });
+        const risk = result({ issue_counts: { total: 200 }, generated_at: 'now' });
+        await load(page, [['a11ye-clusters', { ...screens.clusters, result: clusters, risk }]]);
+        await page.locator('.a11ye-clusters-summary').getByRole('heading', { name: 'Critical gallery' }).waitFor();
+        assert.equal(await page.locator('.a11ye-cluster-share-track > span').evaluate(bar => bar.style.width), '1%');
+        await page.getByText('2 of 200 current active issues across 1 page.').waitFor();
+        for (const width of [1240, 768, 390, 320]) {
+            await page.setViewportSize({ width, height: 800 });
+            await assertAccessible(page, '#a11ye-clusters');
+        }
+        await page.getByRole('button', { name: 'View cluster Critical gallery', exact: true }).press('Enter');
+        assert.equal(await page.getByRole('heading', { level: 1 }).evaluate(heading => heading === heading.getRootNode().activeElement), true);
+        assert.equal(await page.locator('.a11ye-cluster-share-track > span').evaluate(bar => bar.style.width), '1%');
+        await page.getByRole('button', { name: 'Back to all clusters', exact: true }).press('Enter');
+        assert.equal(await page.getByRole('button', { name: 'View cluster Critical gallery', exact: true }).evaluate(button => button === button.getRootNode().activeElement), true);
+        await load(page, [['a11ye-overview', { ...overview, clusters, risk }]]);
+        await page.getByRole('heading', { name: 'Critical gallery' }).waitFor();
+        assert.equal(await page.locator('.a11ye-cluster-share-track > span').evaluate(bar => bar.style.width), '1%');
+        for (const badRisk of [null, { ...risk, staleError: 'Network failed.' }, { ...risk, data: null, error: 'Read failed.' }, result({ issue_counts: { total: 0 }, generated_at: 'now' }), result({ issue_counts: { total: 1 }, generated_at: 'now' })]) {
+            await load(page, [['a11ye-clusters', { ...screens.clusters, result: clusters, risk: badRisk }]]);
+            assert.equal(await page.locator('.a11ye-cluster-share-track').count(), 0);
+            assert.equal(await page.getByText('Cluster share is unavailable:', { exact: false }).isVisible(), true);
+        }
+        await load(page, [['a11ye-clusters', { ...screens.clusters, result: { ...clusters, staleError: 'Old cluster data.' }, risk }]]);
+        assert.equal(await page.locator('.a11ye-cluster-share-track').count(), 0);
+        await load(page, [['a11ye-clusters', { ...screens.clusters, result: report({ issues_analyzed: 999, items: [{ ...critical, active_issue_count: 0 }] }), risk }]]);
+        assert.equal(await page.locator('.a11ye-cluster-share-track > span').evaluate(bar => bar.style.width), '0%');
+    } finally {
+        await browser.close();
+    }
+});
+
+test('scan chart plots one real zero and keeps missing values as gaps', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ viewport: { width: 1240, height: 800 } });
+        await load(page, [['a11ye-overview', {
+            ...overview, notice: null,
+            scans: history([
+                scanItem({ id: 3, status: 'completed', active: false, total_violations: 0, pages_scanned: 0, completed_at: '2026-12-03T00:00:00Z' }),
+                scanItem({ id: 2, status: 'completed', active: false, total_violations: null, completed_at: '2026-12-02T00:00:00Z' }),
+                scanItem({ id: 1, status: 'completed', active: false, total_violations: 4, completed_at: '2026-12-01T00:00:00Z' }),
+            ]),
+        }]]);
+        assert.equal(await page.locator('.a11ye-overview-chart .a11ye-chart-point').count(), 2);
+        assert.equal(await page.locator('.a11ye-overview-chart .a11ye-chart-point').last().evaluate(point => point.style.top), '90%');
+        assert.equal(await page.locator('.a11ye-overview-chart svg polygon').count(), 0);
+        assert.equal(await page.locator('.a11ye-overview-chart-bar').last().evaluate(bar => bar.style.height), '0px');
+        await page.getByText('View as table').press('Enter');
+        await page.getByRole('table', { name: 'Recent completed property scans' }).getByText('Not available').first().waitFor();
     } finally {
         await browser.close();
     }
