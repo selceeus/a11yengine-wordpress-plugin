@@ -47,12 +47,13 @@ trait A11yEngine_Admin_Overview {
 		self::render_screen( 'settings', self::settings_data( self::take_notice() ) );
 	}
 
-	private static function form_data( $view, $notice ) {
+	private static function form_data( $view, $notice, $form_query = array() ) {
 		$c = self::connection();
 		return array(
 			'view' => $view,
 			'postUrl' => admin_url( 'admin-post.php' ),
 			'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+			'logoUrl' => plugin_dir_url( A11YENGINE_WORDPRESS_FILE ) . 'logo.svg',
 			'forms' => array(
 				'connection' => wp_create_nonce( 'a11yengine_connection' ),
 				'property' => wp_create_nonce( 'a11yengine_property' ),
@@ -72,6 +73,8 @@ trait A11yEngine_Admin_Overview {
 			'siteUrl' => home_url( '/' ),
 			'links' => self::screen_links(),
 			'appUrl' => self::app_url(),
+			'propertySelected' => self::property_selected(),
+			'formQuery' => $form_query,
 			'notice' => $notice,
 		);
 	}

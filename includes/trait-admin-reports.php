@@ -44,7 +44,7 @@ trait A11yEngine_Admin_Reports {
 	}
 
 	public static function issues_screen() {
-		self::render_screen( 'issues', self::issues_data( wp_unslash( $_GET ) ) );
+		self::render_screen( 'issues', self::issues_screen_data( self::take_notice(), wp_unslash( $_GET ) ) );
 	}
 
 	private static function issues_data( $query ) {
@@ -60,6 +60,13 @@ trait A11yEngine_Admin_Reports {
 			'page_url' => $page_url,
 		);
 		$page = isset( $query['paged'] ) && is_string( $query['paged'] ) && ctype_digit( $query['paged'] ) ? max( 1, (int) $query['paged'] ) : 1;
+		$form_query = array_filter( array(
+			'a11ye_search' => $filters['search'],
+			'severity' => $filters['severity'],
+			'status' => $filters['status'],
+			'page_url' => $filters['page_url'],
+			'paged' => (string) $page,
+		), 'strlen' );
 		$result = null;
 		$prev = null;
 		$next = null;
@@ -88,22 +95,28 @@ trait A11yEngine_Admin_Reports {
 			'links' => self::screen_links(),
 			'formAction' => admin_url( 'admin.php' ),
 			'filters' => $filters,
+			'formQuery' => $form_query,
 			'prevUrl' => $prev,
 			'nextUrl' => $next,
 			'result' => $result,
 		);
 	}
 
+	private static function issues_screen_data( $notice = null, $query = null ) {
+		$data = self::issues_data( is_array( $query ) ? $query : array() );
+		return array_merge( self::form_data( 'issues', $notice, $data['formQuery'] ), $data );
+	}
+
 	public static function clusters_screen() {
-		self::render_screen( 'clusters', self::report_data( 'issue-clusters' ) );
+		self::render_screen( 'clusters', self::report_screen_data( 'clusters', 'issue-clusters' ) );
 	}
 
 	public static function priorities_screen() {
-		self::render_screen( 'priorities', self::report_data( 'risk-priorities' ) );
+		self::render_screen( 'priorities', self::report_screen_data( 'priorities', 'risk-priorities' ) );
 	}
 
 	public static function content_screen() {
-		self::render_screen( 'content', self::report_data( 'content-audit' ) );
+		self::render_screen( 'content', self::report_screen_data( 'content', 'content-audit' ) );
 	}
 
 	/** Read a report and add editor and preview links to its items. */
@@ -138,6 +151,30 @@ trait A11yEngine_Admin_Reports {
 			'links' => self::screen_links(),
 			'result' => self::property_selected() ? self::ui_result( self::linked_report( $resource ) ) : null,
 		);
+	}
+
+	private static function report_screen_data( $view, $resource, $notice = null ) {
+		return array_merge( self::form_data( $view, $notice ), self::report_data( $resource ) );
+	}
+
+	private static function admin_screen_data( $view, $notice = null ) {
+		switch ( $view ) {
+			case 'overview':
+				return self::overview_data( $notice );
+			case 'settings':
+				return self::settings_data( $notice );
+			case 'scans':
+				return self::scans_data( $notice );
+			case 'issues':
+				return self::issues_screen_data( $notice, isset( $_POST ) ? wp_unslash( $_POST ) : array() );
+			case 'clusters':
+				return self::report_screen_data( 'clusters', 'issue-clusters', $notice );
+			case 'priorities':
+				return self::report_screen_data( 'priorities', 'risk-priorities', $notice );
+			case 'content':
+				return self::report_screen_data( 'content', 'content-audit', $notice );
+		}
+		throw new LogicException( 'Unsupported A11yEngine admin screen.' );
 	}
 
 	/** Link a remote URL to an editable, published WordPress page only on an exact match. */

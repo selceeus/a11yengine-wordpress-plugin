@@ -478,6 +478,7 @@ A11yEngine_WordPress::overview();
 $overview = ob_get_clean();
 $overviewData = view_data($overview, 'a11ye-overview');
 expect($overviewData['view'] === 'overview' && $overviewData['connection']['hasKey'] === false && $overviewData['forms']['connection'] === wp_create_nonce('a11yengine_connection'), 'Overview must send the React view and server-generated action nonce.');
+expect($overviewData['logoUrl'] === plugin_dir_url(A11YENGINE_WORDPRESS_FILE).'logo.svg' && ! $overviewData['propertySelected'], 'Every admin screen must receive the bundled logo and the server-selected property state.');
 
 $GLOBALS['options'][A11yEngine_WordPress::OPTION] = ['origin' => 'https://api.example', 'key' => 'secret', 'property_id' => '7', 'property_slug' => 'example'];
 $issues = [
@@ -688,13 +689,16 @@ expect(strpos($unmatched['message'], 'property address differs') !== false, 'A p
 $link = ['id' => 101, 'rule_key' => 'image-alt', 'page_url' => 'https://wordpress.example/about/', 'severity' => 'high', 'status' => 'open'];
 $priority = ['rank' => 1, 'title' => 'Add names', 'rule_key' => null, 'severity' => null, 'effort' => null, 'quick_win' => true, 'user_impact' => null, 'compliance_importance' => null, 'rationale' => null, 'issue' => $link, 'active_page_count' => 2, 'pages' => ['https://wordpress.example/about/', 'https://evil.example/about/']];
 $GLOBALS['responses'][] = response(200, report_payload(['generated_at' => null, 'issues_analyzed' => 1, 'items' => [$priority], 'truncated' => false]));
-$priorities = view_data(screen_html(['A11yEngine_WordPress', 'priorities_screen']), 'a11ye-priorities')['result']['data']['report']['items'][0];
+$prioritiesData = view_data(screen_html(['A11yEngine_WordPress', 'priorities_screen']), 'a11ye-priorities');
+$priorities = $prioritiesData['result']['data']['report']['items'][0];
+expect($prioritiesData['forms']['refresh'] === wp_create_nonce('a11yengine_refresh') && $prioritiesData['propertySelected'], 'Report screens must receive the shared header action data.');
 expect($priorities['issue']['editUrl'] === $matched['editorUrl'] && $priorities['pages'][0]['editUrl'] === $matched['editorUrl'] && $priorities['pages'][1]['editUrl'] === null, 'Only exact WordPress URLs may receive editor links.');
 unset($priority['quick_win']);
 $GLOBALS['responses'][] = response(200, report_payload(['generated_at' => null, 'issues_analyzed' => 1, 'items' => [$priority], 'truncated' => false]));
 expect(is_wp_error(A11yEngine_WordPress::read('risk-priorities', true)['error']), 'Malformed report items must be rejected.');
 $GLOBALS['responses'][] = response(200, report_payload(null));
-expect(view_data(screen_html(['A11yEngine_WordPress', 'clusters_screen']), 'a11ye-clusters')['result']['data']['report'] === null, 'A property without a report must not look like an empty report.');
+$_clusters = view_data(screen_html(['A11yEngine_WordPress', 'clusters_screen']), 'a11ye-clusters');
+expect($_clusters['result']['data']['report'] === null && isset($_clusters['forms']['scan'], $_clusters['logoUrl']), 'Cluster screens must preserve honest empty states and receive shared header action data.');
 
 $_GET = ['a11ye_search' => 'alt text', 'severity' => 'high', 'status' => 'nope', 'paged' => '2'];
 $listed = payload([$issues[1]]);
@@ -703,6 +707,7 @@ $GLOBALS['responses'][] = response(200, $listed);
 $issuesData = view_data(screen_html(['A11yEngine_WordPress', 'issues_screen']), 'a11ye-issues');
 expect(strpos(end($GLOBALS['requests'])[0], '/issue-list?page=2&per_page=20&search=alt%20text&severity=high') !== false && strpos(end($GLOBALS['requests'])[0], 'status=') === false, 'Issue filters must be validated and sent to the server.');
 expect(strpos($issuesData['prevUrl'], 'paged=1') !== false && strpos($issuesData['nextUrl'], 'a11ye_search=alt%20text&severity=high&paged=3') !== false, 'Pagination links must preserve filters.');
+expect($issuesData['forms']['refresh'] === wp_create_nonce('a11yengine_refresh') && $issuesData['formQuery'] === ['a11ye_search' => 'alt text', 'severity' => 'high', 'paged' => '2'], 'Issue refresh must receive normalized filters and pagination without invalid values.');
 $_GET = [];
 
 class TestAdminBar
@@ -1065,6 +1070,24 @@ for ($i = 0; $i < 3; $i++) {
 $refreshed = ajax_response(['A11yEngine_WordPress', 'refresh']);
 expect($refreshed->data['success'] && $refreshed->data['data']['view'] === 'overview' && $refreshed->data['data']['risk']['data']['risk_score'] === 10, 'AJAX refresh must return the fresh Overview data.');
 expect(get_option(A11yEngine_WordPress::GENERATION) === $generation + 1, 'Refresh must invalidate cached lists and reports.');
+
+$_POST = [
+    '_wpnonce' => wp_create_nonce('a11yengine_refresh'),
+    'screen' => 'issues',
+    'a11ye_search' => 'alt text',
+    'severity' => 'high',
+    'status' => '',
+    'page_url' => '',
+    'paged' => '2',
+];
+$GLOBALS['responses'][] = response(200, ['data' => [['id' => 7, 'slug' => 'example', 'name' => 'Example', 'base_url' => 'https://wordpress.example/']], 'generated_at' => 'now']);
+$GLOBALS['responses'][] = response(200, ['property' => ['id' => 7, 'slug' => 'example'], 'risk_score' => 10, 'snapshot_date' => 'now', 'issue_counts' => ['critical' => 0, 'high' => 1, 'medium' => 0, 'low' => 0, 'total' => 1], 'generated_at' => 'now']);
+$filteredIssues = payload([$issues[1]]);
+$filteredIssues['meta'] = ['page' => 2, 'per_page' => 20, 'total' => 21, 'last_page' => 2];
+$GLOBALS['responses'][] = response(200, $filteredIssues);
+$issueRefresh = ajax_response(['A11yEngine_WordPress', 'refresh']);
+expect($issueRefresh->data['success'] && $issueRefresh->data['data']['view'] === 'issues', 'Refresh must rebuild the screen named by the authorized request.');
+expect($issueRefresh->data['data']['formQuery'] === ['a11ye_search' => 'alt text', 'severity' => 'high', 'paged' => '2'] && strpos(end($GLOBALS['requests'])[0], '/issue-list?page=2&per_page=20&search=alt%20text&severity=high') !== false, 'Refreshing Issues must retain the validated search, severity and page.');
 
 $_POST = ['_wpnonce' => wp_create_nonce('a11yengine_generate'), 'report' => 'risk-summary', 'screen' => 'scans'];
 $idle = function () {

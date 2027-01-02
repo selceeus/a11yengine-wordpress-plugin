@@ -10,6 +10,12 @@ trait A11yEngine_Admin_Actions {
 		if ( $nonce === 'a11yengine_generate' || ( self::$screen === 'overview' && isset( $_POST['screen'] ) && $_POST['screen'] === 'scans' ) ) {
 			self::$screen = 'scans';
 		}
+		if ( in_array( $nonce, array( 'a11yengine_refresh', 'a11yengine_scan' ), true ) ) {
+			$requested_screen = isset( $_POST['screen'] ) && is_string( $_POST['screen'] ) ? wp_unslash( $_POST['screen'] ) : '';
+			if ( in_array( $requested_screen, array_keys( self::screens() ), true ) ) {
+				self::$screen = $requested_screen;
+			}
+		}
 		if ( ! current_user_can( 'manage_options' ) ) {
 			if ( wp_doing_ajax() ) {
 				wp_send_json_error( array( 'message' => 'You are not allowed to perform this action.' ), 403 );
@@ -38,10 +44,9 @@ trait A11yEngine_Admin_Actions {
 	private static function notice_and_redirect( $message, $error = false ) {
 		if ( wp_doing_ajax() ) {
 			$notice = array( 'message' => $message, 'error' => $error );
-			$builder = self::$screen . '_data';
 			wp_send_json( array(
 				'success' => ! $error,
-				'data' => self::$builder( $notice ),
+				'data' => self::admin_screen_data( self::$screen, $notice ),
 			), $error ? 400 : 200 );
 		}
 		set_transient( 'a11ye_notice_' . get_current_user_id(), array( 'message' => $message, 'error' => $error ), 60 );
