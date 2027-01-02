@@ -1,31 +1,31 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import {
-    CalendarDays,
-    CircleDot,
-    LayoutList,
-    ListCheck,
+    Calendar,
+    CircleAlert,
+    Hexagon,
     MenuIcon,
     RefreshCw,
     Scan,
-    Settings2,
     ShieldCheck,
-    Workflow,
-    type LucideIcon,
+    SquareCheck,
+    SquareMenu,
 } from 'lucide-react';
 import { ActionForm, type AdminForms } from '@/components/admin-forms';
 import { CommandPanel } from '@/components/command-panel';
 import { Button } from '@/components/ui/button';
 import type { AdminFormData, Links } from '@/types';
 
-const navigation: { key: keyof Links; label: string; icon: LucideIcon }[] = [
-    { key: 'overview', label: 'Overview', icon: LayoutList },
-    { key: 'issues', label: 'Issues', icon: CircleDot },
-    { key: 'clusters', label: 'Issue Clusters', icon: Workflow },
-    { key: 'priorities', label: 'Risk Priorities', icon: ShieldCheck },
-    { key: 'content', label: 'Content Audit', icon: ListCheck },
-    { key: 'scans', label: 'Scans', icon: Scan },
-    { key: 'settings', label: 'Settings', icon: Settings2 },
-];
+const navigation = [
+    { key: 'overview', label: 'Overview', icon: <SquareMenu aria-hidden="true" /> },
+    { key: 'issues', label: 'Issues', icon: <CircleAlert aria-hidden="true" /> },
+    { key: 'clusters', label: 'Issue Clusters', icon: <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+        <Hexagon x="7" y="1" size={10} strokeWidth={3} /><Hexagon x="2" y="12" size={10} strokeWidth={3} /><Hexagon x="12" y="12" size={10} strokeWidth={3} />
+    </svg> },
+    { key: 'priorities', label: 'Risk Priorities', icon: <ShieldCheck aria-hidden="true" /> },
+    { key: 'content', label: 'Content Audit', icon: <SquareCheck aria-hidden="true" /> },
+    { key: 'scans', label: 'Scans', icon: <Scan aria-hidden="true"><circle cx="12" cy="12" r="3" /></Scan> },
+    { key: 'settings', label: 'Settings', icon: <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" /></svg> },
+] satisfies { key: keyof Links; label: string; icon: React.ReactNode }[];
 
 export function AdminHeader({ data, forms }: {
     data: AdminFormData & { links: Links };
@@ -89,7 +89,7 @@ export function AdminHeader({ data, forms }: {
                 <ul>
                     {navigation.map(item => <li key={item.key}>
                         <a href={data.links[item.key]} aria-current={data.view === item.key ? 'page' : undefined}>
-                            <item.icon aria-hidden="true" />
+                            {item.icon}
                             {item.label}
                         </a>
                     </li>)}
@@ -106,7 +106,7 @@ export function AdminHeader({ data, forms }: {
                     aria-describedby={!data.propertySelected ? helpId : undefined}
                     onClick={() => dialogRef.current?.showModal()}
                 >
-                    <CalendarDays aria-hidden="true" />Queue Scan
+                    <Calendar aria-hidden="true" />Queue Scan
                 </Button>
                 {!data.propertySelected && <span id={helpId} className="a11ye-admin-action-help">Select a property in Settings to queue a scan.</span>}
             </div>
