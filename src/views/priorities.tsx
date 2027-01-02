@@ -1,35 +1,120 @@
-import { useId } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { IssueStatus, StatusHistoryNotice } from '@/components/issue-status';
-import { Badge } from '@/components/ui/badge';
-import { Facts, IssueLinks, Report, ScreenHeader, Section, label } from '@/components/view-parts';
-import type { PrioritiesData } from '@/types';
+import { Button } from '@/components/ui/button';
+import { IssueLinks, Report, label } from '@/components/view-parts';
+import type { PrioritiesData, PrioritiesReport, PriorityItem } from '@/types';
+
+type Selection = { report: PrioritiesReport; index: number };
+
+function PriorityBadges({ item }: { item: PriorityItem }) {
+    return <div className="a11ye-clusters-badges">
+        <span className={`a11ye-issues-severity a11ye-issues-severity-${item.severity}`}>Severity: {label(item.severity) || 'Not available'}</span>
+        <span>Effort: {label(item.effort) || 'Not available'}</span>
+        {item.quick_win && <span className="a11ye-priorities-quick-win">Quick win</span>}
+        {item.issue?.wcag_criteria && <span>Example issue WCAG: {item.issue.wcag_criteria}</span>}
+    </div>;
+}
 
 export function Priorities({ data }: { data: PrioritiesData }) {
+    const report = data.result?.data?.report ?? null;
+    const [selection, setSelection] = useState<Selection | null>(null);
+    const headingRef = useRef<HTMLHeadingElement>(null);
+    const buttons = useRef(new Map<number, HTMLButtonElement>());
+    const focusTarget = useRef<'heading' | 'list' | null>(null);
+    const returnIndex = useRef(0);
     const historyDescriptionId = useId();
-    return <div className="a11ye-content mx-auto max-w-6xl space-y-6 py-6">
-        <ScreenHeader title="Risk Priorities">AI-suggested order for remediation work. Review each recommendation before acting on it.</ScreenHeader>
-        <Report data={data} name="risk priorities">{report => <>
-            <p className="text-sm">{report.items.length} recommendations from {report.issues_analyzed} analyzed issues.</p>
-            {report.items.some(item => item.issue) && <StatusHistoryNotice id={historyDescriptionId} />}
-            {report.items.map(item => <Section key={item.rank} title={`${item.rank}. ${item.title}`}>
-                <div className="flex flex-wrap gap-2">
-                    {item.severity && <Badge variant="secondary">Severity: {item.severity}</Badge>}
-                    {item.effort && <Badge variant="secondary">Effort: {item.effort}</Badge>}
-                    {item.quick_win && <Badge>Quick win</Badge>}
+    const selected = selection && selection.report === report ? report.items[selection.index] : null;
+
+    useEffect(() => {
+        if (selection && selection.report !== report) {
+            focusTarget.current = 'heading';
+            setSelection(null);
+        }
+    }, [report, selection]);
+
+    useLayoutEffect(() => {
+        if (focusTarget.current === 'heading') headingRef.current?.focus();
+        if (focusTarget.current === 'list') buttons.current.get(returnIndex.current)?.focus();
+        focusTarget.current = null;
+    }, [selection]);
+
+    function openPriority(currentReport: PrioritiesReport, index: number) {
+        focusTarget.current = 'heading';
+        setSelection({ report: currentReport, index });
+    }
+
+    function backToList() {
+        if (selection) returnIndex.current = selection.index;
+        focusTarget.current = 'list';
+        setSelection(null);
+    }
+
+    function recommendation(item: PriorityItem, currentReport: PrioritiesReport, index: number, featured = false) {
+        return <article key={index} className={`a11ye-clusters-card${featured ? ' a11ye-clusters-highlight a11ye-priorities-featured' : ''}`}>
+            <h2>Rank {item.rank}</h2>
+            <h3>{item.title}</h3>
+            <PriorityBadges item={item} />
+            <p><strong className="a11ye-priorities-page-count">{item.rule_key ? item.active_page_count : 'Not available'}</strong> pages currently affected by this rule</p>
+            <Button ref={element => { if (element) buttons.current.set(index, element); else buttons.current.delete(index); }} type="button" className="min-h-11" onClick={() => openPriority(currentReport, index)}>View recommendation<span className="sr-only"> {item.rank}: {item.title}</span></Button>
+        </article>;
+    }
+
+    return <div className="a11ye-content a11ye-clusters a11ye-priorities">
+        {selected && <div className="a11ye-clusters-navigation"><Button type="button" variant="outline" className="min-h-11" onClick={backToList}>Back to all priorities</Button></div>}
+        <header className="a11ye-clusters-heading">
+            <h1 ref={headingRef} tabIndex={-1}>{selected ? `${selected.rank}. ${selected.title}` : 'Risk Priorities'}</h1>
+            {!selected && <p>AI-suggested order for remediation work. Review each recommendation before acting on it.</p>}
+        </header>
+        <Report data={data} name="risk priorities">{currentReport => {
+            if (selected) {
+                return <>
+                    <PriorityBadges item={selected} />
+                    <div className="a11ye-priorities-reason">
+                        <section className="a11ye-clusters-card a11ye-clusters-highlight">
+                            <h2>Why this is ranked {selected.rank}</h2>
+                            <p>{selected.rationale || 'Not available'}</p>
+                            <span className="a11ye-clusters-pill">AI suggestion: review before acting</span>
+                        </section>
+                        <section className="a11ye-clusters-card a11ye-clusters-dark">
+                            <h2>Pages currently affected</h2>
+                            <p className="a11ye-clusters-stat-number">{selected.rule_key ? selected.active_page_count : 'Not available'}</p>
+                            <p>By this rule, when fetched</p>
+                        </section>
+                    </div>
+                    <div className="a11ye-clusters-stats">
+                        <section className="a11ye-clusters-card"><h2>Rule</h2><p>{selected.rule_key || 'Not available'}</p></section>
+                        <section className="a11ye-clusters-card"><h2>User impact</h2><p className="a11ye-priorities-fact">{label(selected.user_impact) || 'Not available'}</p></section>
+                        <section className="a11ye-clusters-card"><h2>Compliance importance</h2><p className="a11ye-priorities-fact">{label(selected.compliance_importance) || 'Not available'}</p></section>
+                    </div>
+                    <div className="a11ye-priorities-details">
+                        <section className="a11ye-clusters-card">
+                            <h2>Example issue</h2>
+                            {selected.issue ? <>
+                                <p>Issue {selected.issue.id}: {selected.issue.page_url}</p>
+                                <IssueStatus issue={selected.issue} historyDescriptionId={historyDescriptionId} />
+                                <IssueLinks issue={selected.issue} />
+                                <StatusHistoryNotice id={historyDescriptionId} />
+                            </> : <p>Not available</p>}
+                        </section>
+                        <section className="a11ye-clusters-card">
+                            <h2>Affected pages{selected.active_page_count > selected.pages.length && selected.pages.length > 0 ? ` (first ${selected.pages.length})` : ''}</h2>
+                            {selected.pages.length > 0 ? <ul className="a11ye-priorities-pages">{selected.pages.map(page => <li key={page.url}>{page.url}{page.editUrl && <> <a className="inline-block min-h-6" href={page.editUrl}>Edit page<span className="sr-only"> {page.url}</span></a></>}</li>)}</ul> : <p>{selected.rule_key ? 'No affected pages were included in this report.' : 'Not available: no rule was supplied.'}</p>}
+                        </section>
+                    </div>
+                </>;
+            }
+            const ranked = currentReport.items.map((item, index) => ({ item, index })).sort((a, b) => a.item.rank - b.item.rank);
+            const [first, ...remaining] = ranked;
+            return <>
+                <div className="a11ye-clusters-summary">
+                    <section className="a11ye-clusters-card a11ye-clusters-dark">
+                        <h2>Recommendations</h2><p className="a11ye-clusters-total">{currentReport.items.length}</p>
+                        <p>{currentReport.truncated ? 'Listed recommendations, from' : 'From'} {currentReport.issues_analyzed} analyzed issues. Page counts reflect status when fetched.</p>
+                    </section>
+                    {recommendation(first.item, currentReport, first.index, true)}
                 </div>
-                {item.rationale && <p>{item.rationale}</p>}
-                <Facts facts={[
-                    ['Rule', item.rule_key],
-                    ['User impact', label(item.user_impact)],
-                    ['Compliance importance', label(item.compliance_importance)],
-                    ['Pages currently affected by this rule', item.active_page_count],
-                ]} />
-                {item.issue && <div className="space-y-1"><h3 className="font-semibold">Example issue</h3><p className="text-sm break-all">Issue {item.issue.id}: {item.issue.page_url}</p><IssueStatus issue={item.issue} historyDescriptionId={historyDescriptionId} /><IssueLinks issue={item.issue} /></div>}
-                {item.pages.length > 0 && <div className="space-y-1">
-                    <h3 className="font-semibold">Affected pages{item.active_page_count > item.pages.length ? ` (first ${item.pages.length})` : ''}</h3>
-                    <ul className="list-disc space-y-1 pl-5 text-sm">{item.pages.map(page => <li key={page.url} className="break-all">{page.url}{page.editUrl && <> <a className="inline-block min-h-6" href={page.editUrl}>Edit page<span className="sr-only"> {page.url}</span></a></>}</li>)}</ul>
-                </div>}
-            </Section>)}
-        </>}</Report>
+                {remaining.length > 0 && <div className="a11ye-clusters-grid">{remaining.map(({ item, index }) => recommendation(item, currentReport, index))}</div>}
+            </>;
+        }}</Report>
     </div>;
 }

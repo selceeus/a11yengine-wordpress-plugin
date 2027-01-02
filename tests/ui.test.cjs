@@ -611,6 +611,60 @@ test('refreshing an open cluster resets selection and missing details stay unava
     }
 });
 
+test('ranked priorities drill down with keyboard focus and real report data', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ viewport: { width: 320, height: 800 } });
+        const first = { ...screens.priorities.result.data.report.items[0], active_page_count: 12 };
+        const second = { ...first, rank: 2, title: 'Review form labels', rule_key: null, issue: null, rationale: null, pages: [] };
+        const data = { ...screens.priorities, statusAction: { ajaxUrl: shared.ajaxUrl, nonce: 'status-change-nonce' }, result: report({ issues_analyzed: 10, items: [second, first], truncated: true }) };
+        await load(page, [['a11ye-priorities', data]]);
+        const featured = page.locator('.a11ye-priorities-featured');
+        assert.match(await featured.textContent(), /Rank 1/);
+        assert.match(await page.getByText('Only the first 2 entries are shown.', { exact: false }).textContent(), /full report/);
+        await assertAccessible(page, '#a11ye-priorities');
+        const trigger = page.getByRole('button', { name: 'View recommendation 1: Add alt text' });
+        await trigger.focus();
+        await trigger.press('Enter');
+        const heading = page.getByRole('heading', { level: 1, name: '1. Add alt text' });
+        assert.equal(await heading.evaluate(element => element.getRootNode().activeElement === element), true);
+        await page.getByRole('heading', { name: 'Affected pages (first 1)' }).waitFor();
+        assert.equal(await page.getByRole('link', { name: 'Preview locations for issue 101' }).getAttribute('href'), linked.previewUrl);
+        assert.equal(await page.getByLabel('Status for issue 101').inputValue(), 'open');
+        assert.equal(await page.locator('#a11ye-priorities').evaluate(host => {
+            const content = host.shadowRoot.querySelector('.a11ye-content');
+            return content.scrollWidth <= content.clientWidth;
+        }), true);
+        await assertAccessible(page, '#a11ye-priorities');
+        await page.getByRole('button', { name: 'Back to all priorities' }).press('Enter');
+        assert.equal(await trigger.evaluate(element => element.getRootNode().activeElement === element), true);
+        await page.getByRole('button', { name: 'View recommendation 2: Review form labels' }).click();
+        await page.getByText('Not available: no rule was supplied.').waitFor();
+        assert.equal(await page.getByRole('heading', { name: 'Example issue' }).locator('..').getByText('Not available').count(), 1);
+    } finally {
+        await browser.close();
+    }
+});
+
+test('refreshing a priority detail does not show a different recommendation under the old selection', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        const item = screens.priorities.result.data.report.items[0];
+        const current = { ...screens.priorities, notice: null };
+        const next = { ...current, notice: { message: 'Data refreshed.', error: false }, result: report({ issues_analyzed: 3, items: [{ ...item, title: 'Updated recommendation' }] }) };
+        await page.route(shared.ajaxUrl, route => route.fulfill({ json: { success: true, data: next }, headers: cors }));
+        await load(page, [['a11ye-priorities', current]]);
+        await page.getByRole('button', { name: 'View recommendation 1: Add alt text' }).click();
+        await page.getByRole('button', { name: 'Refresh Data' }).click();
+        await page.getByRole('heading', { level: 1, name: 'Risk Priorities' }).waitFor();
+        await page.getByRole('button', { name: 'View recommendation 1: Updated recommendation' }).waitFor();
+        assert.equal(await page.getByRole('button', { name: 'Back to all priorities' }).count(), 0);
+    } finally {
+        await browser.close();
+    }
+});
+
 const adminDocument = (data, title = data.view) => `<!doctype html><html lang="en"><head><title>${title} | WordPress</title></head><body>${viewMarkup(`a11ye-${data.view}`, data)}</body></html>`;
 const adminMenu = `<nav id="adminmenu" aria-label="WordPress"><ul><li class="toplevel_page_a11yengine"><ul class="wp-submenu">${Object.entries(links).map(([name, href]) => `<li><a href="${href}">${name}</a></li>`).join('')}</ul></li></ul></nav>`;
 
@@ -793,6 +847,7 @@ test('permissions and status history explain the existing API key boundary', asy
         assert.match(text, /agency-wide API access independently of these WordPress permissions/);
         const notice = 'Status changes are logged in A11yEngine under the API key, not the individual WordPress user.';
         assert.equal(await page.locator('#a11ye-issues').getByText(notice).count(), 1);
+        await page.locator('#a11ye-priorities').getByRole('button', { name: 'View recommendation 1: Add alt text' }).click();
         assert.equal(await page.locator('#a11ye-priorities').getByText(notice).count(), 1);
         assert.equal(await page.locator('#a11ye-page-42').getByText(notice).count(), 0);
         for (const host of ['#a11ye-issues', '#a11ye-priorities']) {
@@ -1187,6 +1242,8 @@ for (const [name, data] of Object.entries(screens)) {
             if (name === 'clusters') {
                 await page.getByRole('button', { name: 'View cluster Images without alternatives' }).click();
                 await page.getByRole('button', { name: 'View active issues (1)' }).click();
+            } else if (name === 'priorities') {
+                await page.getByRole('button', { name: 'View recommendation 1: Add alt text' }).click();
             }
             for (const trigger of await page.locator('[data-slot="collapsible-trigger"]').all()) {
                 await trigger.click();

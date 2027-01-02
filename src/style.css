@@ -334,6 +334,20 @@
     .a11ye-clusters-card { padding: 1rem; }
     .a11ye-clusters-stats, .a11ye-clusters-grid { grid-template-columns: minmax(0, 1fr); }
 }
+.a11ye-priorities .a11ye-clusters-badges .a11ye-priorities-quick-win { background: #0f172a; color: #fff; }
+.a11ye-priorities-featured h3 { font-size: 2rem; }
+.a11ye-priorities-page-count { font-size: 2.75rem; line-height: 1.1; }
+.a11ye-priorities-reason, .a11ye-priorities-details { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 1rem; }
+.a11ye-priorities-details { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+.a11ye-priorities-fact { font-size: 1.75rem; font-weight: 700; }
+.a11ye-priorities-pages { display: grid; gap: .5rem; margin: 0; padding-left: 1.25rem; list-style: disc; }
+.a11ye-priorities [data-slot="native-select-wrapper"] { max-width: 100%; }
+@container a11ye-admin (max-width: 999px) {
+    .a11ye-priorities-reason, .a11ye-priorities-details { grid-template-columns: minmax(0, 1fr); }
+}
+@container a11ye-admin (max-width: 699px) {
+    .a11ye-priorities-featured h3 { font-size: 1.5rem; }
+}
 .a11ye-select { width: 100%; min-height: 2.75rem; padding: .5rem; border: 1px solid #737373; background: #fff; }
 .a11ye-preview {
     --primary: #0f172a;
