@@ -3,9 +3,10 @@
 defined( 'ABSPATH' ) || exit;
 
 trait A11yEngine_Admin_Overview {
+	private static $admin_screen_hooks = array();
 
 	public static function menu() {
-		add_menu_page(
+		self::$admin_screen_hooks[] = add_menu_page(
 			'Accessibility',
 			'A11yengine',
 			'manage_options',
@@ -23,8 +24,17 @@ trait A11yEngine_Admin_Overview {
 			'settings' => 'settings_screen',
 		);
 		foreach ( self::screens() as $screen => $item ) {
-			add_submenu_page( 'a11yengine', $item[1], $item[1], 'manage_options', $item[0], array( __CLASS__, $callbacks[ $screen ] ) );
+			self::$admin_screen_hooks[] = add_submenu_page( 'a11yengine', $item[1], $item[1], 'manage_options', $item[0], array( __CLASS__, $callbacks[ $screen ] ) );
 		}
+	}
+
+	public static function suppress_admin_notices(): void {
+		$screen = get_current_screen();
+		if ( ! $screen || ! current_user_can( 'manage_options' ) || ! in_array( $screen->id, self::$admin_screen_hooks, true ) ) {
+			return;
+		}
+		remove_all_actions( 'admin_notices' );
+		remove_all_actions( 'all_admin_notices' );
 	}
 
 	private static function take_notice() {
