@@ -479,6 +479,43 @@ const screens = {
     content: { ...shared, view: 'content', configured: true, result: report({ pages_analyzed: 1, avg_reading_level: 'Grade 9', avg_reading_time_seconds: 60, reading_metrics: [{ page_url: linked.page_url, reading_level: 'Grade 9', reading_time: '1 min', word_count: 200 }], items: [{ page_url: linked.page_url, category: 'alt_text', issue_type: null, severity: 'high', wcag_criteria: '1.1.1', current_text: null, problem: 'Image lacks alt text.', suggestion: 'Describe the photo.', suggested_alt_text: 'Team at work', element_html: '<img src="team.jpg">', writer_note: null, developer_note: 'Add an alt attribute.', issue: linked, page: null }] }) },
 };
 
+test('issues table shows local dates without times and rescan outcomes without scan numbers', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ locale: 'en-US', timezoneId: 'America/Chicago' });
+        const firstDetected = '2027-01-02T00:51:51Z';
+        await load(page, [['a11ye-issues', {
+            ...screens.issues,
+            result: result({
+                data: [
+                    { ...linked, first_detected_at: firstDetected, last_check: { scan_id: 79, completed_at: null, detected: true } },
+                    { ...linked, id: 102, first_detected_at: firstDetected, last_check: { scan_id: 80, completed_at: null, detected: false } },
+                    { ...linked, id: 103 },
+                ],
+                meta: { page: 1, per_page: 20, total: 3, last_page: 1 },
+                generated_at: 'now',
+            }),
+        }]]);
+        const table = page.getByRole('table', { name: 'Matching issues' });
+        const rows = table.locator('tbody tr');
+        await rows.first().waitFor();
+        for (const width of [320, 390, 768, 1240]) {
+            await page.setViewportSize({ width, height: 800 });
+            assert.equal(await rows.nth(0).getByRole('cell', { name: '1/1/2027', exact: true }).count(), 1);
+            assert.equal(await rows.nth(1).getByRole('cell', { name: '1/1/2027', exact: true }).count(), 1);
+            assert.equal(await rows.nth(0).getByRole('cell', { name: 'Still detected', exact: true }).count(), 1);
+            assert.equal(await rows.nth(1).getByRole('cell', { name: 'Not detected', exact: true }).count(), 1);
+            assert.equal(await rows.nth(2).getByRole('cell', { name: 'Not available', exact: true }).count(), 2);
+            assert.doesNotMatch(await table.textContent(), /6:51:51|\bscan (79|80)\b/);
+        }
+        await page.getByText('"Not detected" may mean that scan used different checks. Verify the fix before closing an issue.').waitFor();
+        assert.equal(await rows.nth(1).getByRole('cell', { name: 'Open', exact: true }).count(), 1);
+        await assertAccessible(page, '#a11ye-issues');
+    } finally {
+        await browser.close();
+    }
+});
+
 test('issues screen reflows, preserves filter pagination and does not infer a fix', async () => {
     const browser = await chromium.launch();
     try {
@@ -495,7 +532,7 @@ test('issues screen reflows, preserves filter pagination and does not infer a fi
             result: result({ data: [{ ...linked, last_check: { scan_id: 9, completed_at: null, detected: false } }], meta: { page: 1, per_page: 20, total: 435, last_page: 22 }, generated_at: '2026-12-01T00:00:00Z' }),
         }]]);
         await page.getByText('435 matching issues. Page 1 of 22.').waitFor();
-        await page.getByText('Not detected in scan 9').waitFor();
+        await page.getByText('Not detected', { exact: true }).waitFor();
         await page.getByText('"Not detected" may mean that scan used different checks. Verify the fix before closing an issue.').waitFor();
         assert.match(await page.getByRole('link', { name: 'Page 22' }).getAttribute('href'), /severity=high.*paged=22/);
         assert.equal(await page.getByRole('link', { name: 'Preview locations for issue 101' }).getAttribute('href'), issue.previewUrl);
@@ -1782,7 +1819,7 @@ test('reading and cluster charts do not invent unavailable values', async () => 
     }
 });
 
-test('routine timestamps are plain text while report refresh errors stay visible', async () => {
+test('non-overview views omit routine timestamps without hiding refresh errors or changing overview', async () => {
     const browser = await chromium.launch();
     try {
         const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
@@ -1792,18 +1829,28 @@ test('routine timestamps are plain text while report refresh errors stay visible
             await load(page, [['a11ye-screen', current]]);
             const fetched = page.getByText('Fetched:', { exact: false });
             const generated = page.getByText('Report generated:', { exact: false });
-            assert.equal(await fetched.isVisible(), true);
-            assert.equal(await generated.isVisible(), true);
+            assert.equal(await fetched.count(), 0);
+            assert.equal(await generated.count(), 0);
             assert.equal(await page.getByText('Data details', { exact: true }).count(), 0);
-            assert.equal(await fetched.locator('xpath=ancestor::details').count(), 0);
             for (const width of [1240, 768, 390, 320]) {
                 await page.setViewportSize({ width, height: 800 });
                 await assertAccessible(page, '#a11ye-screen');
             }
             await load(page, [['a11ye-screen', { ...current, result: { ...current.result, staleError: 'Network failed.' } }]]);
             assert.equal(await page.getByRole('alert').filter({ hasText: 'Refresh failed: Network failed.' }).isVisible(), true);
-            assert.equal(await page.getByText('Fetched:', { exact: false }).isVisible(), true);
+            assert.equal(await page.getByText('Fetched:', { exact: false }).count(), 0);
         }
+        const completed = scanItem({ status: 'completed', active: false, completed_at: '2027-01-01T22:25:22Z' });
+        for (const current of [screens.issues, { ...scansView, scans: history([completed]) }, settings, pageView]) {
+            await load(page, [['a11ye-screen', current]]);
+            await page.locator('#a11ye-screen').locator('.a11ye-content').waitFor();
+            assert.equal(await page.getByText('Fetched:', { exact: false }).count(), 0, current.view);
+            assert.equal(await page.getByText('API generated:', { exact: false }).count(), 0, current.view);
+            assert.equal(await page.getByText('Report generated:', { exact: false }).count(), 0, current.view);
+        }
+        await load(page, [['a11ye-overview', { ...overview, risk: { ...overview.risk, data: null }, scans: history([completed]) }]]);
+        assert.equal(await page.getByText('Fetched:', { exact: false }).isVisible(), true);
+        assert.equal(await page.getByText('API generated:', { exact: false }).isVisible(), true);
     } finally {
         await browser.close();
     }
