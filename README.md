@@ -61,7 +61,7 @@ Every admin screen has a shared header with navigation, **Refresh Data** for the
 | Scans | The 20 most recent scans, and **Generate** or **Regenerate** for each AI analysis. |
 | Settings | Connection, property selection and diagnostics. |
 
-Issues, reports and scans link to the matching a11yengine screen. The issue list shows whether the latest page rescan still detected each issue, and the editor panel summarizes those results above its issue cards.
+Issues, reports and scans link to the matching a11yengine screen. The issue list shows first-detected dates without times and latest page rescan outcomes without scan numbers. The editor panel summarizes those results above its issue cards.
 
 For this latest-scan result, findings with the same rule and normalized page URL count as detected even if they belong to separate issue records. This does not merge those records.
 
@@ -73,7 +73,7 @@ Nothing in your site's content is changed automatically. Cluster, priority and c
 
 Reading-level charts count only included metrics with recognized grade values, not all analyzed pages. Missing or unrecognized levels are excluded, and the API can omit or limit metrics independently of the suggestions truncation indicator. Individual bars compare recognized grades with the highest listed grade. Cluster-share bars compare current linked active issues with the current property-wide active total from the existing risk-summary endpoint, never the historical analysis total. Bars are unavailable when either result is stale, totals are missing, or counts are inconsistent. The featured cluster is selected from the listed clusters by severity, then priority, then active issue count; it is not a numeric risk score.
 
-Routine fetched, API-generated and report-generated timestamps are plain text, without a Data details disclosure. Refresh and generation failures remain visible. Overview's **Scans and reports** keeps report dates and shows explicit status pills, including queued, failed, stale and unavailable states.
+Routine fetched, API-generated and report-generated metadata is omitted from non-Overview views. Overview's existing presentation is unchanged. Scan completion dates and AI analysis dates remain in their dedicated content sections, and refresh and generation failures remain visible. Overview's **Scans and reports** keeps report dates and shows explicit status pills, including queued, failed, stale and unavailable states.
 
 While a scan or analysis is queued or running, the Scans screen checks for updates every 15 seconds in visible tabs. Automatic updates can be paused, and they stop after an error.
 
