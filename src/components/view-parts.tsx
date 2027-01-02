@@ -114,18 +114,18 @@ export function Issues({ issues, caption, compact = false }: { issues: ListedIss
     const historyDescriptionId = useId();
     const checked = !compact && issues.some(issue => issue.last_check !== undefined);
     const titles = ['Issue ID', 'Page URL', 'Rule', 'Severity', ...(compact ? ['Status'] : ['WCAG', 'Status', 'Description', 'First detected']), ...(checked ? ['Latest page scan'] : []), 'Actions'];
-    return <><StatusHistoryNotice id={historyDescriptionId} /><Table containerLabel={`Scrollable ${caption}`}>
+    return <><StatusHistoryNotice id={historyDescriptionId} /><Table containerLabel={`Scrollable ${caption}`} role="table">
         <TableCaption>{caption}</TableCaption>
-        <TableHeader><TableRow>{titles.map(title => <TableHead key={title} scope="col">{title}</TableHead>)}</TableRow></TableHeader>
-        <TableBody>{issues.map(issue => <TableRow key={issue.id}>
-            <TableHead scope="row" className="font-normal">{issue.id}</TableHead>
-            <TableCell className="min-w-48 max-w-64 whitespace-normal break-all">{issue.page_url}</TableCell><TableCell>{issue.rule_key}</TableCell>
-            <TableCell><Badge variant="secondary">{issue.severity}</Badge></TableCell>
+        <TableHeader role="rowgroup"><TableRow role="row">{titles.map(title => <TableHead key={title} role="columnheader" scope="col">{title}</TableHead>)}</TableRow></TableHeader>
+        <TableBody role="rowgroup">{issues.map(issue => <TableRow key={issue.id} role="row">
+            <TableHead role="rowheader" scope="row" className="font-normal">{compact && <span className="a11ye-clusters-cell-label" aria-hidden="true">Issue ID</span>}<span>{issue.id}</span></TableHead>
+            <TableCell role="cell" className="min-w-48 max-w-64 whitespace-normal break-all">{compact && <span className="a11ye-clusters-cell-label" aria-hidden="true">Page</span>}<span>{issue.page_url}</span></TableCell><TableCell role="cell">{compact && <span className="a11ye-clusters-cell-label" aria-hidden="true">Rule</span>}<span>{issue.rule_key}</span></TableCell>
+            <TableCell role="cell">{compact && <span className="a11ye-clusters-cell-label" aria-hidden="true">Severity</span>}{compact ? <span className={`a11ye-issues-severity a11ye-issues-severity-${issue.severity}`}>{label(issue.severity) || 'Not available'}</span> : <Badge variant="secondary">{issue.severity}</Badge>}</TableCell>
             {!compact && <TableCell>{issue.wcag_criteria || 'Not available'}</TableCell>}
-            <TableCell><IssueStatus issue={issue} historyDescriptionId={historyDescriptionId} /></TableCell>
+            <TableCell role="cell">{compact && <span className="a11ye-clusters-cell-label" aria-hidden="true">Status</span>}<IssueStatus issue={issue} historyDescriptionId={historyDescriptionId} /></TableCell>
             {!compact && <><TableCell className="min-w-48 max-w-96 whitespace-normal">{issue.description}</TableCell><TableCell>{issue.first_detected_at || 'Not available'}</TableCell></>}
             {checked && <TableCell className="min-w-40 whitespace-normal">{lastCheck(issue.last_check)}</TableCell>}
-            <TableCell className="min-w-40 whitespace-normal"><IssueLinks issue={issue} /></TableCell>
+            <TableCell role="cell" className="min-w-40 whitespace-normal">{compact && <span className="a11ye-clusters-cell-label" aria-hidden="true">Actions</span>}<IssueLinks issue={issue} /></TableCell>
         </TableRow>)}</TableBody>
     </Table>
     {checked && <p className="text-sm text-muted-foreground">"Not detected" may mean that scan used different checks. Verify the fix before closing an issue.</p>}</>;

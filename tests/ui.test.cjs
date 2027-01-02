@@ -540,6 +540,77 @@ test('issues screen reflows, preserves filter pagination and does not infer a fi
     }
 });
 
+test('cluster drill-down preserves focus and labels incomplete issue lists', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ viewport: { width: 320, height: 800 } });
+        const cluster = { ...screens.clusters.result.data.report.items[0], active_issue_count: 40, active_page_count: 21, issues_truncated: true };
+        const other = { ...cluster, name: 'Another cluster', active_issue_count: 2, issues_truncated: false };
+        await load(page, [['a11ye-clusters', {
+            ...screens.clusters,
+            statusAction: { ajaxUrl: shared.ajaxUrl, nonce: 'status-change-nonce' },
+            result: report({ issues_analyzed: 50, items: [other, cluster] }),
+        }]]);
+        const largest = page.getByRole('heading', { name: 'Largest listed cluster' }).locator('..');
+        assert.match(await largest.textContent(), /Images without alternatives/);
+        await assertAccessible(page, '#a11ye-clusters');
+        const trigger = page.getByRole('button', { name: 'View cluster Images without alternatives' });
+        await trigger.focus();
+        await trigger.press('Enter');
+        const heading = page.getByRole('heading', { level: 1, name: 'Images without alternatives' });
+        await heading.waitFor();
+        assert.equal(await heading.evaluate(element => element.getRootNode().activeElement === element), true);
+        const issuesButton = page.getByRole('button', { name: 'View active issues (40)' });
+        await issuesButton.press('Enter');
+        const issuesHeading = page.getByRole('heading', { level: 1, name: 'Active issues (1 of 40 shown)' });
+        await issuesHeading.waitFor();
+        assert.equal(await issuesHeading.evaluate(element => element.getRootNode().activeElement === element), true);
+        await page.getByText('Only the first 1 active issue is included in this report.').waitFor();
+        assert.equal(await page.getByRole('link', { name: 'Preview locations for issue 101' }).getAttribute('href'), issue.previewUrl);
+        assert.equal(await page.locator('#a11ye-clusters').evaluate(host => {
+            const content = host.shadowRoot.querySelector('.a11ye-content');
+            const table = host.shadowRoot.querySelector('[data-slot="table-container"]');
+            return content.scrollWidth <= content.clientWidth && table.scrollWidth <= table.clientWidth;
+        }), true);
+        assert.ok(await page.locator('#a11ye-clusters').locator('caption').evaluate(caption => caption.getBoundingClientRect().width) > 100);
+        assert.equal(await page.locator('#a11ye-clusters').evaluate(host =>
+            [...host.shadowRoot.querySelectorAll('tbody th, tbody td')].every(cell => {
+                const [label, value] = cell.children;
+                return !label || !value || label.getBoundingClientRect().right <= value.getBoundingClientRect().left;
+            })
+        ), true);
+        await assertAccessible(page, '#a11ye-clusters');
+        await page.getByRole('button', { name: 'Back to cluster details' }).press('Enter');
+        assert.equal(await issuesButton.evaluate(element => element.getRootNode().activeElement === element), true);
+        await page.getByRole('button', { name: 'Back to all clusters' }).press('Enter');
+        assert.equal(await trigger.evaluate(element => element.getRootNode().activeElement === element), true);
+    } finally {
+        await browser.close();
+    }
+});
+
+test('refreshing an open cluster resets selection and missing details stay unavailable', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        const item = { ...screens.clusters.result.data.report.items[0], owner: null, suspected_component: null, recommended_fix: null, active_issue_count: 0, issues: [], issues_truncated: false };
+        const current = { ...screens.clusters, notice: null, result: report({ issues_analyzed: 3, items: [item] }) };
+        const next = { ...current, notice: { message: 'Data refreshed.', error: false }, result: report({ issues_analyzed: 3, items: [{ ...item, name: 'New cluster' }] }) };
+        await page.route(shared.ajaxUrl, route => route.fulfill({ json: { success: true, data: next }, headers: cors }));
+        await load(page, [['a11ye-clusters', current]]);
+        await page.getByRole('button', { name: 'View cluster Images without alternatives' }).click();
+        assert.equal(await page.getByText('Not available', { exact: true }).count(), 3);
+        await page.getByRole('button', { name: 'View active issues (0)' }).click();
+        await page.getByText('No active issues were included for this cluster.').waitFor();
+        await page.getByRole('button', { name: 'Refresh Data' }).click();
+        await page.getByRole('heading', { level: 1, name: 'Issue Clusters' }).waitFor();
+        await page.getByRole('button', { name: 'View cluster New cluster' }).waitFor();
+        assert.equal(await page.getByRole('button', { name: 'Back to cluster details' }).count(), 0);
+    } finally {
+        await browser.close();
+    }
+});
+
 const adminDocument = (data, title = data.view) => `<!doctype html><html lang="en"><head><title>${title} | WordPress</title></head><body>${viewMarkup(`a11ye-${data.view}`, data)}</body></html>`;
 const adminMenu = `<nav id="adminmenu" aria-label="WordPress"><ul><li class="toplevel_page_a11yengine"><ul class="wp-submenu">${Object.entries(links).map(([name, href]) => `<li><a href="${href}">${name}</a></li>`).join('')}</ul></li></ul></nav>`;
 
@@ -1113,6 +1184,10 @@ for (const [name, data] of Object.entries(screens)) {
             const page = await browser.newPage({ viewport: { width: 320, height: 800 } });
             await load(page, [['a11ye-screen', data]]);
             await page.getByRole('heading', { level: 1 }).waitFor();
+            if (name === 'clusters') {
+                await page.getByRole('button', { name: 'View cluster Images without alternatives' }).click();
+                await page.getByRole('button', { name: 'View active issues (1)' }).click();
+            }
             for (const trigger of await page.locator('[data-slot="collapsible-trigger"]').all()) {
                 await trigger.click();
                 assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
@@ -1503,7 +1578,7 @@ test('a failed regeneration keeps the previous report, and a missing report is n
         const missing = { ...screens.priorities, result: result({ attempt: null, report: null, generated_at: 'now' }) };
         await load(page, [['a11ye-clusters', failed], ['a11ye-priorities', missing]]);
         await page.getByText(/latest issue clusters generation failed/).waitFor();
-        await page.getByRole('heading', { name: 'Images without alternatives' }).waitFor();
+        await page.getByRole('heading', { level: 2, name: 'Images without alternatives' }).waitFor();
         await page.getByText(/No risk priorities report has been generated yet/).waitFor();
     } finally {
         await browser.close();
