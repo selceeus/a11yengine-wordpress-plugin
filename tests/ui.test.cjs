@@ -1447,7 +1447,7 @@ test('scans view keeps queued work distinct from completed work and polls until 
             } }, headers: cors });
         });
         await load(page, [['a11ye-scans', scansView]]);
-        const status = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: '12' }) }).getByRole('cell').nth(1);
+        const status = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: '12' }) }).getByRole('cell').nth(1).locator('span:last-child');
         assert.equal(await status.textContent(), 'Queued');
         await page.getByText('In progress: 1 scan, 1 analysis.').waitFor();
         assert.equal(await page.getByRole('button', { name: 'Generate Issue clusters' }).isDisabled(), true);
@@ -1465,6 +1465,61 @@ test('scans view keeps queued work distinct from completed work and polls until 
         assert.match(requests[0], /name="_wpnonce"\r\n\r\nstatus-nonce/);
         await page.clock.runFor(31000);
         assert.equal(requests.length, 1);
+    } finally {
+        await browser.close();
+    }
+});
+
+test('scans use real latest data and require confirmation before queuing', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ viewport: { width: 320, height: 800 } });
+        const requests = [];
+        await page.route(shared.ajaxUrl, route => {
+            requests.push(route.request().postData());
+            return route.fulfill({ json: { success: true, data: { ...scansView, notice: { message: 'Scan queued.', error: false } } }, headers: cors });
+        });
+        await load(page, [['a11ye-scans', {
+            ...scansView,
+            scans: history([
+                scanItem({ id: 8, created_at: '2026-11-01T00:00:00Z' }),
+                scanItem({ id: 9, status: 'completed', active: false, created_at: '2026-12-01T00:00:00Z', pages_scanned: 0, total_violations: 0 }),
+            ]),
+            reports: [analysis('issue-clusters', 'Issue clusters', { hasReport: true, generatedAt: '2026-12-01T00:00:00Z' })],
+        }]]);
+        const lastScan = page.locator('.a11ye-scans-summary section').first();
+        await lastScan.getByText('Scan 9', { exact: false }).waitFor();
+        assert.equal(await lastScan.getByText('Completed').count(), 1);
+        assert.equal(await lastScan.locator('dd').nth(0).textContent(), '0');
+        assert.equal(await page.getByRole('link', { name: 'View report Issue clusters' }).getAttribute('href'), links.clusters);
+        const queue = page.getByRole('button', { name: 'Queue property scan' });
+        await queue.click();
+        assert.equal(requests.length, 0);
+        const confirm = page.getByRole('checkbox', { name: /I understand this queues/ });
+        await confirm.focus();
+        await page.keyboard.press('Space');
+        await page.keyboard.press('Tab');
+        assert.equal(await queue.evaluate(button => button.getRootNode().activeElement === button), true);
+        await page.keyboard.press('Enter');
+        await page.getByText('Scan queued.').waitFor();
+        assert.equal(await page.locator('[data-admin-action-notice]').evaluate(notice => notice.getRootNode().activeElement === notice), true);
+        assert.match(requests[0], /name="confirm_scan"\r\n\r\n1/);
+        assert.match(requests[0], /name="_wpnonce"\r\n\r\nscan-nonce/);
+        await assertAccessible(page, '#a11ye-scans');
+    } finally {
+        await browser.close();
+    }
+});
+
+test('scans do not invent latest scans or progress when data is unavailable', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        await load(page, [['a11ye-scans', { ...scansView, scans: history([scanItem({ created_at: '' })]), reports: [] }]]);
+        await page.getByText('The latest scan cannot be determined because a request date is unavailable.').waitFor();
+        await load(page, [['a11ye-scans', { ...scansView, scans: { data: null, error: 'History unavailable.', staleError: null, fetchedAt: null }, reports: [] }]]);
+        await page.getByText('Scan status unavailable.').waitFor();
+        assert.equal(await page.getByText('No scans or analyses are in progress.').count(), 0);
     } finally {
         await browser.close();
     }
