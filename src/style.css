@@ -47,6 +47,43 @@
 
 .a11ye-content { min-width: 0; overflow-wrap: anywhere; }
 .a11ye-content > * { min-width: 0; }
+.a11ye-editor {
+    --primary: #0f172a;
+    --radius-sm: .5rem;
+    --radius-md: .75rem;
+    --radius-lg: .75rem;
+    display: grid;
+    gap: .75rem;
+    min-width: 0;
+    background: #fff;
+    color: #0a0a0a;
+    padding: 1rem;
+    font: .875rem/1.5 Geist, ui-sans-serif, system-ui, sans-serif;
+}
+.a11ye-editor :focus-visible { outline: 3px solid #0369a1 !important; outline-offset: 2px; }
+.a11ye-editor a { color: #0369a1; }
+.a11ye-editor [data-slot="button"] { border-radius: .5rem; }
+.a11ye-editor [data-variant="outline"] { border: 1px solid #737373; background: #fff; color: #0a0a0a; }
+.a11ye-editor [data-variant="default"] { border: 1px solid #0f172a; background: #0f172a; color: #fff; }
+.a11ye-editor-heading { margin: 0; font-size: 1rem; font-weight: 700; }
+.a11ye-editor-total { margin: 0; font-size: 1.25rem; font-weight: 700; }
+.a11ye-editor-muted { color: #52525b; font-size: .75rem; }
+.a11ye-editor-filters { display: flex; flex-wrap: wrap; gap: .5rem; }
+.a11ye-editor-issues { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
+.a11ye-editor-issue { min-width: 0; overflow: hidden; border: 1px solid #d4d4d8; border-radius: .75rem; }
+.a11ye-editor-issue-toggle { display: grid; width: 100%; min-height: 2.75rem; gap: .25rem; padding: .75rem; text-align: start; }
+.a11ye-editor .a11ye-editor-issue-toggle:focus-visible { outline-offset: -3px; }
+.a11ye-editor-issue-toggle[aria-expanded="true"] { background: #e0f2fe; }
+.a11ye-editor-pills { display: flex; flex-wrap: wrap; gap: .375rem; }
+.a11ye-editor-severity, .a11ye-editor-status { border-radius: 999px; padding: .125rem .5rem; background: #f1f5f9; color: #0f172a; font-size: .75rem; font-weight: 600; }
+.a11ye-editor-severity-critical { background: #fde8e4; color: #8f2412; }
+.a11ye-editor-severity-high { background: #ffedd5; color: #9a3412; }
+.a11ye-editor-severity-medium { background: #fef3c7; color: #78350f; }
+.a11ye-editor-severity-low { background: #e0f2fe; color: #075985; }
+.a11ye-editor-issue-details:not([hidden]) { display: grid; gap: .75rem; padding: .75rem; }
+.a11ye-editor-insights { display: grid; gap: .75rem; border-block: 1px solid #e4e4e7; padding-block: .75rem; }
+.a11ye-editor-insights > :not(summary) { margin-block-start: .75rem; }
+.a11ye-editor-rescan { border-top: 1px solid #e4e4e7; padding-top: .75rem; }
 .a11ye-admin-shell {
     --background: #f7f8fa;
     --foreground: #0a0a0a;

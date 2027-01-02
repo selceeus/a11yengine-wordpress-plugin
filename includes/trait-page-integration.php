@@ -115,11 +115,52 @@ trait A11yEngine_Page_Integration {
 			|| ! self::shows_editorial_tools() || ! current_user_can( 'edit_post', $post->ID ) ) {
 			return;
 		}
-		add_meta_box( 'a11yengine-page', 'Accessibility', array( __CLASS__, 'page_box' ), $post_type, 'normal' );
+		$screen = get_current_screen();
+		if ( $screen && $screen->is_block_editor() ) {
+			return;
+		}
+		add_meta_box( 'a11yengine-page', 'A11yEngine accessibility', array( __CLASS__, 'page_box' ), $post_type, 'side' );
 		self::enqueue_ui();
 	}
 
 	public static function page_box( $post ) {
+		self::render_page_panel( $post, 'classic' );
+	}
+
+	private static function sidebar_post() {
+		global $post;
+		$screen = get_current_screen();
+		if ( ! $screen || $screen->base !== 'post' || ! $screen->is_block_editor() || ! $post instanceof WP_Post
+			|| ! in_array( get_post_type( $post->ID ), self::post_types(), true )
+			|| ! self::shows_editorial_tools() || ! current_user_can( 'edit_post', $post->ID ) ) {
+			return null;
+		}
+		return $post;
+	}
+
+	public static function enqueue_page_sidebar() {
+		if ( ! self::sidebar_post() ) {
+			return;
+		}
+		self::enqueue_ui();
+		$path = dirname( A11YENGINE_WORDPRESS_FILE ) . '/js/editor-sidebar.js';
+		if ( ! is_file( $path ) ) {
+			wp_die( esc_html__( 'The accessibility editor sidebar is missing. Reinstall the complete plugin package.', 'a11yengine-wordpress' ) );
+		}
+		wp_enqueue_script( 'a11yengine-editor-sidebar', plugin_dir_url( A11YENGINE_WORDPRESS_FILE ) . 'js/editor-sidebar.js', array( 'a11yengine-ui', 'wp-plugins', 'wp-edit-post', 'wp-element', 'wp-data', 'wp-dom-ready' ), (string) filemtime( $path ), true );
+	}
+
+	public static function render_page_sidebar() {
+		$post = self::sidebar_post();
+		if ( ! $post ) {
+			return;
+		}
+		echo '<div hidden id="a11ye-sidebar-storage">';
+		self::render_page_panel( $post, 'block' );
+		echo '</div>';
+	}
+
+	private static function render_page_panel( $post, $editor ) {
 		if ( ! self::shows_editorial_tools() || ! current_user_can( 'edit_post', $post->ID ) ) {
 			return;
 		}
@@ -127,7 +168,10 @@ trait A11yEngine_Page_Integration {
 		$data = array(
 			'published' => $published,
 			'postId' => (int) $post->ID,
+			'editor' => $editor,
+			'logoUrl' => plugin_dir_url( A11YENGINE_WORDPRESS_FILE ) . 'favicon.svg',
 			'result' => null,
+			'counts' => null,
 			'allUrl' => null,
 			'priorities' => null,
 			'clusters' => null,
@@ -162,6 +206,7 @@ trait A11yEngine_Page_Integration {
 				if ( ! is_wp_error( $history ) ) {
 					$data['freshness'] = self::freshness( $history['data']['data'], $post->ID, $permalink );
 				}
+				$data['counts'] = self::ui_result( self::read( 'page-counts', false, array( 'urls' => array( $permalink ) ) ) );
 			}
 			if ( self::can_rescan( $post->ID ) ) {
 				$data['rescan'] = array(

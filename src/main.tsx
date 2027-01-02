@@ -76,7 +76,7 @@ function AdminContent({ data, host, forms }: {
 function View({ data, host }: { data: Payload; host: HTMLElement }) {
     if (isAdminScreen(data)) return <AdminView initialData={data} host={host} />;
     switch (data.view) {
-        case 'page': return <Page data={data} />;
+        case 'page': return <Page data={data} host={host} />;
         case 'column': return <Column data={data} />;
         case 'preview': return <Preview data={data} host={host} />;
         case 'frontend-issues': return <FrontendIssues data={data} />;

@@ -77,12 +77,14 @@ final class A11yEngine_WordPress {
 		add_action( 'wp_ajax_a11yengine_status', array( __CLASS__, 'scan_status' ) );
 		add_action( 'admin_init', array( __CLASS__, 'register_post_columns' ) );
 		add_action( 'admin_footer', array( __CLASS__, 'render_column_data' ) );
+		add_action( 'admin_footer', array( __CLASS__, 'render_page_sidebar' ) );
 		add_action( 'add_meta_boxes', array( __CLASS__, 'add_page_box' ), 10, 2 );
 		add_action( 'template_redirect', array( __CLASS__, 'prepare_preview' ) );
 		add_action( 'template_redirect', array( __CLASS__, 'prepare_frontend_issues' ) );
 		add_action( 'template_redirect', array( __CLASS__, 'prepare_frontend_launcher' ) );
 		add_action( 'admin_bar_menu', array( __CLASS__, 'frontend_issues_toolbar' ), 100 );
 		add_action( 'enqueue_block_editor_assets', array( __CLASS__, 'enqueue_block_selector' ) );
+		add_action( 'enqueue_block_editor_assets', array( __CLASS__, 'enqueue_page_sidebar' ) );
 		add_action( 'elementor/editor/after_enqueue_scripts', array( __CLASS__, 'enqueue_elementor_selector' ) );
 	}
 

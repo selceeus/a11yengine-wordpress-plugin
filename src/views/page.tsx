@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { IssueStatus, StatusHistoryNotice, useCurrentIssueStatus } from '@/components/issue-status';
 import { ClusterList, ContentList, Insight, PriorityList } from '@/components/insights';
-import { IssueLinks, Issues, Message, MismatchWarning, ResultStatus, Section, formatDate } from '@/components/view-parts';
+import { IssueLinks, Message, MismatchWarning, ResultStatus, formatDate, label } from '@/components/view-parts';
 import type { PageData, ColumnData, FrontendIssuesData, FrontendLauncherData, ListedIssue } from '@/types';
 import { WebMcpTools } from '@/components/webmcp-tools';
 
@@ -170,32 +171,84 @@ function LatestPageScan({ issues }: { issues: ListedIssue[] }) {
         : 'Latest page scan: none has checked these issues yet.'}</p>;
 }
 
-export function Page({ data: initialData }: { data: PageData }) {
+function EditorIssue({ issue, expanded, onToggle, historyId, classic }: {
+    issue: ListedIssue;
+    expanded: boolean;
+    onToggle: () => void;
+    historyId: string;
+    classic: boolean;
+}) {
+    const id = useId();
+    const status = useCurrentIssueStatus(issue);
+    const severity = issue.severity.toLowerCase();
+    return <li className="a11ye-editor-issue">
+        <button type="button" className="a11ye-editor-issue-toggle" aria-expanded={expanded} aria-controls={id} onClick={onToggle}>
+            <span className="a11ye-editor-pills"><span className={`a11ye-editor-severity ${['critical', 'high', 'medium', 'low'].includes(severity) ? `a11ye-editor-severity-${severity}` : ''}`}>{label(issue.severity)}</span><span className="a11ye-editor-status">{label(status)}</span></span>
+            <strong>{issue.rule_key}</strong>
+        </button>
+        <div id={id} hidden={!expanded} className="a11ye-editor-issue-details">
+            <p>{issue.description || 'No description available.'}</p>
+            <p className="a11ye-editor-muted">WCAG {issue.wcag_criteria || 'not available'}</p>
+            {issue.last_check && <p className="a11ye-editor-muted">{issue.last_check.detected ? 'Still detected' : 'Not detected'} in scan {issue.last_check.scan_id}</p>}
+            {classic && <p className="a11ye-editor-muted">Classic editor content cannot be located to an element. Use Preview locations, then edit here.</p>}
+            <IssueLinks issue={issue} />
+            <div><p>Status</p><IssueStatus issue={issue} historyDescriptionId={historyId} /></div>
+            <details><summary>Issue details</summary><p>Issue {issue.id}</p><p>Page: {issue.page_url}</p><p>First detected: {formatDate(issue.first_detected_at ?? null)}</p></details>
+        </div>
+    </li>;
+}
+
+export function Page({ data: initialData, host }: { data: PageData; host: HTMLElement }) {
     const [data, setData] = useState(initialData);
+    const [severity, setSeverity] = useState('all');
+    const [expanded, setExpanded] = useState<number | null>(initialData.result?.data?.data[0]?.id ?? null);
+    const historyId = `a11ye-editor-status-${useId().replace(/:/g, '')}`;
     const updateResults = useCallback((result: NonNullable<PageData['result']>, freshness: PageData['freshness']) => {
-        setData(previous => ({ ...previous, result, freshness }));
+        setData(previous => ({ ...previous, result, freshness, counts: null }));
     }, []);
     const list = data.result?.data;
     const { freshness } = data;
-    return <div className="a11ye-content py-4">{data.webmcp && <WebMcpTools data={data} />}<Section title="Page accessibility" description="Results reported for this page's exact URL. Scan coverage is unknown." level={3}>
-        {!data.published ? <p>No public permalink; coverage unknown.</p> : !data.result ? <p>Connect a11yengine and select a property to see issues for this page.</p> : <>
+    const counts = data.counts?.data?.data[0]?.counts;
+    const severities = ['critical', 'high', 'medium', 'low'] as const;
+    const visible = list?.data.filter(issue => severity === 'all' || issue.severity.toLowerCase() === severity) ?? [];
+    useEffect(() => {
+        host.dispatchEvent(new CustomEvent('a11ye:page-total', { detail: list?.meta.total ?? null }));
+    }, [host, list?.meta.total]);
+
+    return <div className="a11ye-content a11ye-editor">
+        {data.webmcp && <WebMcpTools data={data} />}
+        <h3 data-a11ye-page-heading tabIndex={-1} className="a11ye-editor-heading">Page accessibility</h3>
+        {!data.published ? <p>Issues are matched to a published URL. Publish this page and scan it to see them here.</p> : !data.result ? <p>Connect a11yengine and select a property to see issues for this page.</p> : <>
             <ResultStatus result={data.result} />
             <MismatchWarning mismatch={data.urlMismatch} />
             {freshness?.active && <Message>A scan covering this page was queued or running when this page loaded. These results are from before it.</Message>}
             {freshness?.edited && <Message>Edited since the last scan; results may be outdated.</Message>}
-            {freshness && <p className="text-sm">{freshness.lastScanAt ? `Last completed scan of this site or page: ${formatDate(freshness.lastScanAt)}.` : 'No completed scan of this site or page appears in recent history.'}</p>}
-            {data.rescan ? <Rescan rescan={data.rescan} postId={data.postId} onResult={updateResults} /> : <p className="text-sm">Rescanning this page requires permission to edit it and to edit others' posts.</p>}
+            {freshness && <p className="a11ye-editor-muted">{freshness.lastScanAt ? `Last completed scan of this site or page: ${formatDate(freshness.lastScanAt)}.` : 'No completed scan of this site or page appears in recent history.'}</p>}
             {list && (list.data.length ? <>
-                <p>{list.meta.total} active {list.meta.total === 1 ? 'issue' : 'issues'}{list.meta.total > list.data.length ? `; showing the first ${list.data.length}` : ''}.</p>
+                <h4 className="a11ye-editor-total">{list.meta.total} active {list.meta.total === 1 ? 'issue' : 'issues'}</h4>
+                <div className="a11ye-editor-filters" role="group" aria-label="Filter visible issues by severity">
+                    <Button type="button" variant={severity === 'all' ? 'default' : 'outline'} className="min-h-11" aria-pressed={severity === 'all'} onClick={() => setSeverity('all')}>All {list.meta.total}</Button>
+                    {severities.map(value => <Button key={value} type="button" variant={severity === value ? 'default' : 'outline'} className="min-h-11" aria-pressed={severity === value} onClick={() => setSeverity(value)}>{label(value)} {counts?.[value] ?? '—'}</Button>)}
+                </div>
+                {data.counts && <ResultStatus result={data.counts} />}
+                {counts && counts.total !== list.meta.total && <p className="a11ye-editor-muted">Severity totals and the issue list were fetched separately and do not currently agree.</p>}
+                {!counts && <p className="a11ye-editor-muted">Severity totals are unavailable. Reload the page to request them again.</p>}
+                <p className="a11ye-editor-muted">Matched to this page's published URL. Scan coverage is unknown.</p>
+                {list.meta.total > list.data.length && <p className="a11ye-editor-muted">Showing the first {list.data.length} of {list.meta.total} issues. Filters apply only to those shown.</p>}
                 <LatestPageScan issues={list.data} />
-                <Issues issues={list.data} caption="Issues for this page" />
-            </> : <p>No active issues matched this URL; coverage unknown.</p>)}
+                {list.data.some(issue => issue.last_check !== undefined) && <p className="a11ye-editor-muted">"Not detected" may mean that scan used different checks. Verify the fix before closing an issue.</p>}
+                <StatusHistoryNotice id={historyId} />
+                {visible.length ? <ul role="list" className="a11ye-editor-issues">{visible.map(issue => <EditorIssue key={issue.id} issue={issue} expanded={expanded === issue.id} onToggle={() => setExpanded(expanded === issue.id ? null : issue.id)} historyId={historyId} classic={data.editor === 'classic'} />)}</ul> : <p>No shown issues match this severity.</p>}
+            </> : <Message>No active issues matched this URL; coverage unknown.</Message>)}
             {data.allUrl && <p><a href={data.allUrl}>View all issues for this page</a></p>}
-            {data.priorities && <Insight title="Priorities for this page" level={4} result={data.priorities} empty="The latest report lists no priorities for this page.">{items => <PriorityList items={items} />}</Insight>}
-            {data.clusters && <Insight title="Issue clusters on this page" level={4} result={data.clusters} empty="The latest report lists no clusters for this page.">{items => <ClusterList items={items} />}</Insight>}
-            {data.content && <Insight title="Content suggestions for this page" level={4} result={data.content} empty="The latest report has no content suggestions for this page.">{items => <ContentList items={items} />}</Insight>}
+            {(data.priorities || data.clusters || data.content) && <details className="a11ye-editor-insights"><summary>Related AI suggestions</summary>
+                {data.priorities && <Insight title="Priorities for this page" level={4} result={data.priorities} empty="The latest report lists no priorities for this page.">{items => <PriorityList items={items} />}</Insight>}
+                {data.clusters && <Insight title="Issue clusters on this page" level={4} result={data.clusters} empty="The latest report lists no clusters for this page.">{items => <ClusterList items={items} />}</Insight>}
+                {data.content && <Insight title="Content suggestions for this page" level={4} result={data.content} empty="The latest report has no content suggestions for this page.">{items => <ContentList items={items} />}</Insight>}
+            </details>}
+            <div className="a11ye-editor-rescan">{data.rescan ? <Rescan rescan={data.rescan} postId={data.postId} onResult={updateResults} /> : <p>Rescanning this page requires permission to edit it and to edit others' posts.</p>}</div>
         </>}
-    </Section></div>;
+    </div>;
 }
 
 export function Column({ data }: { data: ColumnData }) {

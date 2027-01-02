@@ -36,6 +36,118 @@ const settings = { ...shared, view: 'settings', frontendPosition: 'right', prope
 const pageView = { view: 'page', published: true, postId: 42, allUrl: links.issues, result: result({ data: [issue], meta: { total: 1 }, generated_at: 'now' }), priorities: null, clusters: null, content: null, freshness: null, rescan: null };
 const cors = { 'Access-Control-Allow-Origin': '*' };
 
+test('editor filters the loaded issues without presenting partial counts as totals', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ viewport: { width: 320, height: 800 } });
+        const second = { ...issue, id: 102, rule_key: 'keyboard-trap', severity: 'critical' };
+        await load(page, [['a11ye-page-42', {
+            ...pageView, editor: 'classic',
+            result: result({ data: [issue, second], meta: { total: 55 }, generated_at: 'now' }),
+            counts: result({ data: [{ counts: { total: 55, critical: 1, high: 54, medium: 0, low: 0 } }], generated_at: 'now' }),
+        }]]);
+        await page.getByText('Showing the first 2 of 55 issues. Filters apply only to those shown.').waitFor();
+        await page.getByText('Classic editor content cannot be located to an element.', { exact: false }).first().waitFor();
+        assert.deepEqual(await page.getByRole('button', { name: 'Critical 1', exact: true }).evaluate(button => {
+            const style = getComputedStyle(button);
+            return { borderStyle: style.borderStyle, borderWidth: style.borderWidth, borderRadius: style.borderRadius };
+        }), { borderStyle: 'solid', borderWidth: '1px', borderRadius: '8px' });
+        await page.getByRole('button', { name: 'Critical 1', exact: true }).click();
+        assert.equal(await page.getByRole('button', { name: /keyboard-trap/ }).count(), 1);
+        assert.equal(await page.getByRole('button', { name: /image-alt/ }).count(), 0);
+        assert.equal(await page.getByRole('button', { name: 'Critical 1' }).getAttribute('aria-pressed'), 'true');
+        await page.getByRole('button', { name: 'Low 0', exact: true }).click();
+        await page.getByText('No shown issues match this severity.').waitFor();
+        assert.equal(await page.locator('#a11ye-page-42').evaluate(host => {
+            const panel = host.shadowRoot.querySelector('.a11ye-editor');
+            return panel.scrollWidth <= panel.clientWidth;
+        }), true);
+        await assertAccessible(page, '#a11ye-page-42');
+    } finally {
+        await browser.close();
+    }
+});
+
+test('editor issue filters and details work with the keyboard at 320px', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ viewport: { width: 320, height: 800 } });
+        const critical = { ...issue, id: 102, rule_key: 'keyboard-trap', severity: 'critical' };
+        await load(page, [['a11ye-page-42', {
+            ...pageView,
+            result: result({ data: [issue, critical], meta: { total: 2 }, generated_at: 'now' }),
+            counts: result({ data: [{ counts: { total: 2, critical: 1, high: 1, medium: 0, low: 0 } }], generated_at: 'now' }),
+        }]]);
+        const active = () => page.locator('#a11ye-page-42').evaluate(host => host.shadowRoot.activeElement?.textContent.trim());
+        await page.getByRole('button', { name: 'All 2' }).waitFor();
+        await page.keyboard.press('Tab');
+        assert.equal(await active(), 'All 2');
+        await page.keyboard.press('Tab');
+        assert.equal(await active(), 'Critical 1');
+        await page.keyboard.press('Space');
+        assert.equal(await page.getByRole('button', { name: 'Critical 1' }).getAttribute('aria-pressed'), 'true');
+        for (let i = 0; i < 4; i++) await page.keyboard.press('Tab');
+        assert.match(await active(), /keyboard-trap/);
+        await page.keyboard.press('Enter');
+        assert.equal(await page.getByRole('button', { name: /keyboard-trap/ }).getAttribute('aria-expanded'), 'true');
+        await page.keyboard.press('Tab');
+        assert.match(await active(), /Preview locations/);
+        assert.equal(await page.locator('#a11ye-page-42').evaluate(host => {
+            const panel = host.shadowRoot.querySelector('.a11ye-editor');
+            return panel.scrollWidth <= panel.clientWidth;
+        }), true);
+    } finally {
+        await browser.close();
+    }
+});
+
+test('block editor sidebar moves the existing shadow view and restores focus on Escape', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        const data = { ...pageView, editor: 'block', logoUrl: '/favicon.svg' };
+        await page.setContent(`<!doctype html><html lang="en"><head><title>Editor</title></head><body><button id="sidebar-trigger"><span data-a11ye-sidebar-icon></span>Sidebar</button><div id="a11ye-sidebar-storage" hidden>${viewMarkup('a11ye-page-42', data)}</div><div id="wp-panel"></div></body></html>`);
+        await page.evaluate(() => {
+            window.location.hash = '#a11yengine-page';
+            window.sidebarActions = [];
+            window.wp = {
+                editPost: { PluginSidebar: function Sidebar() {} },
+                plugins: { registerPlugin: (name, plugin) => { window.registeredSidebar = { name, ...plugin }; } },
+                data: { dispatch: () => ({
+                    openGeneralSidebar: name => window.sidebarActions.push(`open:${name}`),
+                    closeGeneralSidebar: () => window.sidebarActions.push('close'),
+                }) },
+                domReady: callback => callback(),
+                element: {
+                    createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
+                    useRef: () => ({ current: document.getElementById('wp-panel') }),
+                    useState: initial => [initial, value => { window.updatedTotal = value; }],
+                    useEffect: callback => { const cleanup = callback(); if (cleanup) window.sidebarCleanup = cleanup; },
+                },
+            };
+        });
+        await page.addScriptTag({ path: path.join(root, 'js', 'ui.js') });
+        await page.addScriptTag({ path: path.join(root, 'js', 'editor-sidebar.js') });
+        await page.evaluate(() => {
+            const plugin = window.registeredSidebar.render();
+            const panel = plugin.props.children[0].type();
+            document.getElementById('wp-panel').addEventListener('keydown', panel.props.onKeyDown);
+        });
+        await page.getByRole('heading', { name: 'Page accessibility' }).waitFor();
+        assert.equal(await page.locator('#wp-panel #a11ye-page-42').count(), 1);
+        assert.deepEqual(await page.evaluate(() => window.sidebarActions), ['open:a11yengine/page']);
+        await page.getByRole('button', { name: /image-alt/ }).focus();
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => document.activeElement.id === 'sidebar-trigger');
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'sidebar-trigger');
+        assert.deepEqual(await page.evaluate(() => window.sidebarActions), ['open:a11yengine/page', 'close']);
+        await page.evaluate(() => window.sidebarCleanup());
+        assert.equal(await page.locator('#a11ye-sidebar-storage #a11ye-page-42').count(), 1);
+    } finally {
+        await browser.close();
+    }
+});
+
 test('launcher opens a private non-modal overlay from either trigger and paginates safely', async () => {
     const browser = await chromium.launch();
     try {
@@ -757,7 +869,7 @@ test('shadcn views retain secure form contracts, escape remote text, and isolate
         assert.deepEqual(controls, { action: settings.postUrl, nonce: 'connection-nonce', operation: 'a11yengine_connection', key: '' });
         assert.equal(await page.getByLabel('API key', { exact: true }).getAttribute('required'), null);
         assert.equal(await page.locator('[data-slot="card"]').count() > 0, true);
-        assert.equal(await page.locator('[data-slot="table"]').count(), 1);
+        assert.equal(await page.locator('#a11ye-page-42 .a11ye-editor-issue').count(), 1);
         assert.equal(await page.locator('[data-slot="badge"]').count() > 0, true);
         assert.equal(await page.evaluate(() => window.injected), undefined);
         assert.equal(await page.locator('#sentinel').evaluate(el => getComputedStyle(el).color), 'rgb(0, 128, 0)');
@@ -1123,7 +1235,7 @@ test('page rescan tracks completion, pauses updates and refreshes the issue list
         assert.match(requests[0], /name="post_id"\r\n\r\n42/);
         assert.match(requests[0], /name="_wpnonce"\r\n\r\nrescan-nonce/);
         assert.match(requests[1], /name="scan_id"\r\n\r\n12/);
-        assert.equal(await page.getByText('1 active issue.').count(), 1);
+        assert.equal(await page.getByRole('heading', { name: '1 active issue', exact: true }).count(), 1);
         await assertAccessible(page, '#a11ye-page-42');
         const pause = page.getByRole('button', { name: 'Pause automatic updates' });
         await pause.click();
@@ -1132,7 +1244,7 @@ test('page rescan tracks completion, pauses updates and refreshes the issue list
         await page.getByRole('button', { name: 'Resume automatic updates' }).click();
         await page.getByRole('status').filter({ hasText: 'Scan 12 completed and the latest issues were refreshed.' }).waitFor();
         await page.getByText('No active issues matched this URL; coverage unknown.').waitFor();
-        assert.equal(await page.getByText('1 active issue.').count(), 0);
+        assert.equal(await page.getByRole('heading', { name: '1 active issue', exact: true }).count(), 0);
         assert.equal(await page.getByRole('button', { name: 'Automatic updates stopped' }).getAttribute('aria-disabled'), 'true');
         assert.equal(await page.getByRole('button', { name: 'Automatic updates stopped' }).evaluate(node => node.getRootNode().activeElement === node), true);
         await page.clock.runFor(31000);
@@ -1164,7 +1276,7 @@ test('page rescan preserves old issues and retries a failed result refresh witho
         await load(page, [['a11ye-page-42', { ...pageView, rescan: { ajaxUrl: shared.ajaxUrl, nonce: 'rescan-nonce' } }]]);
         await page.getByRole('button', { name: 'Rescan this page' }).click();
         await page.getByRole('status').filter({ hasText: 'Scan 12 completed, but results could not be refreshed.' }).waitFor();
-        assert.equal(await page.getByText('1 active issue.').count(), 1);
+        assert.equal(await page.getByRole('heading', { name: '1 active issue', exact: true }).count(), 1);
         await page.getByRole('button', { name: 'Check scan status again' }).click();
         await page.getByText('Not detected in scan 12').waitFor();
         await page.getByText(/"Not detected" may mean/).waitFor();
@@ -1192,7 +1304,7 @@ test('page rescan reports stalled and failed scans without replacing the results
         await page.getByRole('status').filter({ hasText: 'Scan 12 appears stalled.' }).waitFor();
         await page.getByRole('button', { name: 'Check scan status again' }).click();
         await page.getByRole('status').filter({ hasText: 'Scan 12 failed.' }).waitFor();
-        assert.equal(await page.getByText('1 active issue.').count(), 1);
+        assert.equal(await page.getByRole('heading', { name: '1 active issue', exact: true }).count(), 1);
         assert.equal(await page.getByRole('button', { name: 'Rescan this page' }).getAttribute('aria-disabled'), 'false');
     } finally {
         await browser.close();

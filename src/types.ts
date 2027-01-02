@@ -177,7 +177,10 @@ export type PageData = {
     view: 'page';
     published: boolean;
     postId: number;
+    editor?: 'block' | 'classic';
+    logoUrl?: string;
     result: ReadResult<{ data: ListedIssue[]; meta: { total: number }; generated_at: string }> | null;
+    counts?: FrontendIssuesData['counts'] | null;
     allUrl: string | null;
     priorities: ReportData<PrioritiesReport> | null;
     clusters: ReportData<ClustersReport> | null;

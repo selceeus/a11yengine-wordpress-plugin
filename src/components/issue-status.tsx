@@ -10,6 +10,11 @@ type Context = { action?: StatusAction; saved: Record<number, string>; setSaved:
 
 const StatusContext = createContext<Context>({ saved: {}, setSaved: () => {} });
 
+export function useCurrentIssueStatus(issue: { id: number; status: string }): string {
+    const { saved } = useContext(StatusContext);
+    return saved[issue.id] ?? issue.status;
+}
+
 /** Keeps every listing of an issue in one view showing the status that was last saved. */
 export function StatusProvider({ action, children }: { action?: StatusAction; children: ReactNode }) {
     const [saved, setAll] = useState<Record<number, string>>({});

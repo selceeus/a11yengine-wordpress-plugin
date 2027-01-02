@@ -24,6 +24,8 @@ $GLOBALS['enqueued_scripts'] = [];
 $GLOBALS['menu_pages'] = [];
 $GLOBALS['environment_type'] = 'production';
 $GLOBALS['filters'] = [];
+$GLOBALS['block_editor'] = false;
+$GLOBALS['meta_boxes'] = [];
 
 class WP_Error
 {
@@ -355,7 +357,21 @@ function home_url($path)
 {
     return 'https://wordpress.example'.$path;
 }
-function add_meta_box(...$args) {}
+function get_current_screen()
+{
+    return new class {
+        public $base = 'post';
+
+        public function is_block_editor()
+        {
+            return $GLOBALS['block_editor'];
+        }
+    };
+}
+function add_meta_box(...$args)
+{
+    $GLOBALS['meta_boxes'][] = $args;
+}
 function wp_nonce_field($action) {}
 function submit_button($text, $type = 'primary') {}
 function plugin_dir_url($file)
@@ -473,6 +489,22 @@ expect($svg->documentElement->hasAttribute('viewBox'), 'The navigation favicon m
 
 A11yEngine_WordPress::add_page_box('page', new WP_Post(42));
 expect(end($GLOBALS['enqueued_scripts'])[1] === 'https://wordpress.example/wp-content/plugins/a11yengine-wordpress/js/ui.js', 'Editor must enqueue the bundled React UI.');
+expect(end($GLOBALS['meta_boxes'])[4] === 'side', 'The classic editor must show accessibility in its side column.');
+$GLOBALS['block_editor'] = true;
+$post = new WP_Post(42);
+$boxCount = count($GLOBALS['meta_boxes']);
+A11yEngine_WordPress::add_page_box('page', $post);
+expect(count($GLOBALS['meta_boxes']) === $boxCount, 'The block editor must not receive the classic editor meta box.');
+A11yEngine_WordPress::enqueue_page_sidebar();
+$sidebarScript = end($GLOBALS['enqueued_scripts']);
+expect($sidebarScript[0] === 'a11yengine-editor-sidebar' && in_array('wp-edit-post', $sidebarScript[2], true), 'The block editor must register the WordPress sidebar integration.');
+$GLOBALS['edit_allowed'] = false;
+$scriptCount = count($GLOBALS['enqueued_scripts']);
+A11yEngine_WordPress::enqueue_page_sidebar();
+expect(count($GLOBALS['enqueued_scripts']) === $scriptCount && screen_html(['A11yEngine_WordPress', 'render_page_sidebar']) === '', 'Users without post-edit permission must not receive the sidebar or its data.');
+$GLOBALS['edit_allowed'] = true;
+$GLOBALS['block_editor'] = false;
+unset($post);
 ob_start();
 A11yEngine_WordPress::overview();
 $overview = ob_get_clean();
@@ -543,6 +575,7 @@ for ($i = 0; $i < 3; $i++) {
     $GLOBALS['responses'][] = response(200, report_payload(null));
 }
 $GLOBALS['responses'][] = response(200, scans_payload([scan_item()]));
+$GLOBALS['responses'][] = response(200, ['property' => ['id' => 7, 'slug' => 'example'], 'data' => [count_item('https://wordpress.example/about/', 2)], 'generated_at' => 'now']);
 $before = count($GLOBALS['requests']);
 $html = screen_html(function () {
     A11yEngine_WordPress::page_box(new WP_Post(42));
@@ -555,6 +588,13 @@ foreach (['risk-priorities', 'issue-clusters', 'content-audit'] as $offset => $r
 expect(strpos($html, '<script>alert') === false && strpos($html, '\\u003Cscript\\u003E') !== false, 'Remote HTML must be safely encoded.');
 $pageData = view_data($html, 'a11ye-page-42');
 expect(count($pageData['result']['data']['data']) === 2 && $pageData['published'] && strpos($html, 'secret') === false, 'Page details must send the page issues without the API key.');
+expect($pageData['editor'] === 'classic' && $pageData['counts']['data']['data'][0]['counts']['high'] === 2, 'The editor receives page-wide severity totals from the existing counts endpoint.');
+$GLOBALS['block_editor'] = true;
+$post = new WP_Post(42);
+$blockHtml = screen_html(['A11yEngine_WordPress', 'render_page_sidebar']);
+expect(view_data($blockHtml, 'a11ye-page-42')['editor'] === 'block' && strpos($blockHtml, 'secret') === false, 'The block sidebar uses the same private page data without exposing the API key.');
+$GLOBALS['block_editor'] = false;
+unset($post);
 expect(strpos($html, 'a11ye_issue=101') !== false && strpos($html, 'a11ye_nonce=') !== false, 'Page issues must offer a nonce-protected preview link.');
 expect($pageData['freshness'] === ['lastScanAt' => '2026-11-14T16:00:00Z', 'edited' => true, 'active' => false], 'Content edited after the last covering scan must be flagged.');
 expect($pageData['rescan']['nonce'] === wp_create_nonce('a11yengine_page_scan_42') && $pageData['allUrl'] !== null, 'Administrators can rescan the page and open its issue list.');
@@ -589,6 +629,12 @@ $editorData = view_data(screen_html(function () {
     A11yEngine_WordPress::page_box(new WP_Post(42));
 }), 'a11ye-page-42');
 expect(isset($columns['a11yengine']) && $editorData['result']['data'] !== null && $editorData['rescan'] === null && $editorData['allUrl'] === null, 'Authors see results for their own content without rescan or administrator links.');
+$GLOBALS['block_editor'] = true;
+$post = new WP_Post(42);
+$editorSidebar = view_data(screen_html(['A11yEngine_WordPress', 'render_page_sidebar']), 'a11ye-page-42');
+expect($editorSidebar['result']['data'] !== null && $editorSidebar['rescan'] === null && $editorSidebar['allUrl'] === null && ! isset($editorSidebar['statusAction']), 'Authors can use the sidebar without receiving administrator or rescan permissions.');
+$GLOBALS['block_editor'] = false;
+unset($post);
 $_POST = ['post_id' => '42', '_wpnonce' => wp_create_nonce('a11yengine_page_scan_42')];
 $denied = ajax_response(['A11yEngine_WordPress', 'page_scan']);
 expect($denied->status === 403 && count($GLOBALS['requests']) === $before, 'Rescans require permission to edit others\' content.');
@@ -784,6 +830,8 @@ try {
     expect(count($GLOBALS['requests']) === $before, 'Unpublished pages must not fetch issues.');
 }
 unset($GLOBALS['post_status']);
+$generationBeforeFrontend = get_option(A11yEngine_WordPress::GENERATION, 0);
+update_option(A11yEngine_WordPress::GENERATION, $generationBeforeFrontend + 1);
 $pageIssues = payload([$issues[0]]);
 $pageIssues['meta'] = ['page' => 2, 'per_page' => 50, 'total' => 101, 'last_page' => 3];
 $GLOBALS['responses'][] = response(200, $pageIssues);
@@ -821,6 +869,7 @@ $_POST['page'] = '2';
 $ajaxIssues = ajax_response(['A11yEngine_WordPress', 'frontend_issues_ajax']);
 expect($ajaxIssues->data['success'] && $ajaxIssues->data['data']['issues']['data']['meta']['page'] === 2 && ! empty($GLOBALS['no_cache']), 'Authorized frontend AJAX returns private page-scoped issues.');
 expect($ajaxIssues->data['data']['counts']['data']['data'][0]['counts']['high'] === 101, 'Frontend AJAX returns the page severity totals.');
+update_option(A11yEngine_WordPress::GENERATION, $generationBeforeFrontend);
 
 $_GET = ['a11ye_issue' => '101', 'a11ye_nonce' => wp_create_nonce('a11yengine_preview_42_101')];
 $GLOBALS['allowed'] = false;
