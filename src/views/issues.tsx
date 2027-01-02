@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { IssueLinks, NotConfigured, ResultStatus, Section, formatDate, label, lastCheck } from '@/components/view-parts';
+import { IssueLinks, NotConfigured, ResultStatus, Section, label } from '@/components/view-parts';
 import type { IssuesData, ListedIssue } from '@/types';
 
 function IssueTable({ issues, historyDescriptionId }: { issues: ListedIssue[]; historyDescriptionId: string }) {
@@ -19,8 +19,8 @@ function IssueTable({ issues, historyDescriptionId }: { issues: ListedIssue[]; h
             </TableHead>
             <TableCell role="cell" className="a11ye-issues-cell"><span className="a11ye-issues-cell-label" aria-hidden="true">Page</span><span>{issue.page_url}</span></TableCell>
             <TableCell role="cell" className="a11ye-issues-cell"><span className="a11ye-issues-cell-label" aria-hidden="true">Severity and WCAG</span><div><span className={`a11ye-issues-severity a11ye-issues-severity-${issue.severity}`}>{label(issue.severity) || 'Not available'}</span><p>{issue.wcag_criteria || 'Not available'}</p></div></TableCell>
-            <TableCell role="cell" className="a11ye-issues-cell"><span className="a11ye-issues-cell-label" aria-hidden="true">First detected</span><span>{formatDate(issue.first_detected_at ?? null)}</span></TableCell>
-            <TableCell role="cell" className="a11ye-issues-cell"><span className="a11ye-issues-cell-label" aria-hidden="true">Latest page rescan</span><span>{lastCheck(issue.last_check)}</span></TableCell>
+            <TableCell role="cell" className="a11ye-issues-cell"><span className="a11ye-issues-cell-label" aria-hidden="true">First detected</span><span>{issue.first_detected_at ? new Date(issue.first_detected_at).toLocaleDateString() : 'Not available'}</span></TableCell>
+            <TableCell role="cell" className="a11ye-issues-cell"><span className="a11ye-issues-cell-label" aria-hidden="true">Latest page rescan</span><span>{issue.last_check ? issue.last_check.detected ? 'Still detected' : 'Not detected' : 'Not available'}</span></TableCell>
             <TableCell role="cell" className="a11ye-issues-cell"><span className="a11ye-issues-cell-label" aria-hidden="true">Status</span><IssueStatus issue={issue} historyDescriptionId={historyDescriptionId} /></TableCell>
         </TableRow>)}</TableBody>
     </Table>;
@@ -89,7 +89,6 @@ export function IssuesScreen({ data }: { data: IssuesData }) {
                     {list.data.some(issue => issue.last_check && !issue.last_check.detected) && <p className="text-sm text-muted-foreground">"Not detected" may mean that scan used different checks. Verify the fix before closing an issue.</p>}
                     <Pagination page={list.meta.page} lastPage={list.meta.last_page} prevUrl={prevUrl} nextUrl={nextUrl} />
                 </>}
-                {result.data && <ResultStatus result={result} />}
             </Section>}
         </>}
     </div>;
