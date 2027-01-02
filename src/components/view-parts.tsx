@@ -55,7 +55,7 @@ export function MismatchWarning({ mismatch }: { mismatch?: UrlMismatch }) {
     return mismatch ? <Message><span className="break-all">The selected A11yEngine property uses {mismatch.propertyUrl}, but this site is {mismatch.siteUrl}. Issues only match identical URLs, so pages here may appear to have none.</span></Message> : null;
 }
 
-function lastCheck(check: ListedIssue['last_check']) {
+export function lastCheck(check: ListedIssue['last_check']) {
     if (!check) return 'Not available';
     return check.detected ? `Still detected (scan ${check.scan_id})` : `Not detected in scan ${check.scan_id}`;
 }

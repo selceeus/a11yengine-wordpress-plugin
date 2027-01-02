@@ -479,6 +479,67 @@ const screens = {
     content: { ...shared, view: 'content', configured: true, result: report({ pages_analyzed: 1, avg_reading_level: 'Grade 9', avg_reading_time_seconds: 60, reading_metrics: [{ page_url: linked.page_url, reading_level: 'Grade 9', reading_time: '1 min', word_count: 200 }], items: [{ page_url: linked.page_url, category: 'alt_text', issue_type: null, severity: 'high', wcag_criteria: '1.1.1', current_text: null, problem: 'Image lacks alt text.', suggestion: 'Describe the photo.', suggested_alt_text: 'Team at work', element_html: '<img src="team.jpg">', writer_note: null, developer_note: 'Add an alt attribute.', issue: linked, page: null }] }) },
 };
 
+test('issues screen reflows, preserves filter pagination and does not infer a fix', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ viewport: { width: 320, height: 800 } });
+        const requests = [];
+        await page.route(shared.ajaxUrl, route => {
+            requests.push(route.request().postData());
+            return route.fulfill({ json: { success: true, data: { message: 'Status saved.' } }, headers: cors });
+        });
+        await load(page, [['a11ye-issues', {
+            ...screens.issues,
+            nextUrl: `${links.issues}&severity=high&paged=2`,
+            statusAction: { ajaxUrl: shared.ajaxUrl, nonce: 'status-change-nonce' },
+            result: result({ data: [{ ...linked, last_check: { scan_id: 9, completed_at: null, detected: false } }], meta: { page: 1, per_page: 20, total: 435, last_page: 22 }, generated_at: '2026-12-01T00:00:00Z' }),
+        }]]);
+        await page.getByText('435 matching issues. Page 1 of 22.').waitFor();
+        await page.getByText('Not detected in scan 9').waitFor();
+        await page.getByText('"Not detected" may mean that scan used different checks. Verify the fix before closing an issue.').waitFor();
+        assert.match(await page.getByRole('link', { name: 'Page 22' }).getAttribute('href'), /severity=high.*paged=22/);
+        assert.equal(await page.getByRole('link', { name: 'Preview locations for issue 101' }).getAttribute('href'), issue.previewUrl);
+        const select = page.getByRole('combobox', { name: 'Status for issue 101' });
+        await select.focus();
+        await select.selectOption('in_progress');
+        assert.equal(requests.length, 0);
+        await page.getByRole('button', { name: 'Save status for issue 101' }).press('Enter');
+        await page.getByRole('status').filter({ hasText: 'Status saved.' }).waitFor();
+        assert.match(requests[0], /name="_wpnonce"\r\n\r\nstatus-change-nonce/);
+        for (const width of [320, 390, 768, 1240]) {
+            await page.setViewportSize({ width, height: 800 });
+            assert.equal(await page.locator('#a11ye-issues').evaluate(host => {
+                const content = host.shadowRoot.querySelector('.a11ye-content');
+                return content.scrollWidth <= content.clientWidth;
+            }), true, `reflow at ${width}px`);
+            assert.equal(await page.locator('#a11ye-issues').evaluate(host => {
+                const row = host.shadowRoot.querySelector('[data-slot="table-body"] tr');
+                return getComputedStyle(row).display;
+            }), width < 1000 ? 'block' : 'table-row');
+            if (width < 1000) {
+                assert.equal(await page.locator('#a11ye-issues').evaluate(host => {
+                    const cells = [...host.shadowRoot.querySelectorAll('[data-slot="table-body"] tr:first-child > *')];
+                    return cells.every((cell, index) => {
+                        const bottom = cell.getBoundingClientRect().bottom;
+                        const contentBottom = Math.max(...[...cell.children].map(child => child.getBoundingClientRect().bottom));
+                        return contentBottom <= bottom + 0.1 && (!index || cells[index - 1].getBoundingClientRect().bottom <= cell.getBoundingClientRect().top + 0.1);
+                    });
+                }), true, `non-overlapping cards at ${width}px`);
+            }
+        }
+        await page.setViewportSize({ width: 320, height: 800 });
+        await assertAccessible(page, '#a11ye-issues');
+        await load(page, [['a11ye-issues', {
+            ...screens.issues,
+            result: { data: null, error: 'Issues unavailable.', staleError: null, fetchedAt: null },
+        }]]);
+        await page.getByRole('alert').filter({ hasText: 'Issues unavailable.' }).waitFor();
+        assert.equal(await page.getByRole('heading', { name: 'Matching issues' }).count(), 0);
+    } finally {
+        await browser.close();
+    }
+});
+
 const adminDocument = (data, title = data.view) => `<!doctype html><html lang="en"><head><title>${title} | WordPress</title></head><body>${viewMarkup(`a11ye-${data.view}`, data)}</body></html>`;
 const adminMenu = `<nav id="adminmenu" aria-label="WordPress"><ul><li class="toplevel_page_a11yengine"><ul class="wp-submenu">${Object.entries(links).map(([name, href]) => `<li><a href="${href}">${name}</a></li>`).join('')}</ul></li></ul></nav>`;
 
