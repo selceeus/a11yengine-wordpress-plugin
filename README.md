@@ -61,6 +61,8 @@ Every admin screen has a shared header with navigation, **Refresh Data** for the
 | Scans | The 20 most recent scans, and **Generate** or **Regenerate** for each AI analysis. |
 | Settings | Connection, property selection and diagnostics. |
 
+WordPress admin notices from other plugins are suppressed only on A11yEngine's registered admin screens. Notices on other WordPress pages, including the Plugins list and post editors, remain unchanged. A11yEngine's own view notices, errors and warnings remain visible.
+
 Issues, reports and scans link to the matching a11yengine screen. The issue list shows first-detected dates without times and latest page rescan outcomes without scan numbers. The editor panel summarizes those results above its issue cards.
 
 For this latest-scan result, findings with the same rule and normalized page URL count as detected even if they belong to separate issue records. This does not merge those records.
