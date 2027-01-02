@@ -665,6 +665,74 @@ test('refreshing a priority detail does not show a different recommendation unde
     }
 });
 
+test('content audit tabs and suggestion details work with keyboard focus', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ viewport: { width: 320, height: 800 } });
+        await load(page, [['a11ye-content', screens.content]]);
+        const suggestions = page.getByRole('tab', { name: 'Suggestions (1)' });
+        const metrics = page.getByRole('tab', { name: 'Reading metrics (1 shown)' });
+        await suggestions.focus();
+        await suggestions.press('ArrowRight');
+        await page.getByRole('tab', { name: 'Reading metrics (1 shown)', selected: true }).waitFor();
+        assert.equal(await metrics.getAttribute('aria-selected'), 'true');
+        await page.getByRole('table', { name: 'Reading metrics by page' }).waitFor();
+        assert.equal(await page.locator('#a11ye-content').locator('caption').evaluate(element => element.getBoundingClientRect().width) > 100, true);
+        await assertAccessible(page, '#a11ye-content');
+        await metrics.press('ArrowLeft');
+        const trigger = page.getByRole('button', { name: `Review suggestion Image alternative text 1 for ${linked.page_url}` });
+        await trigger.press('Enter');
+        const heading = page.getByRole('heading', { level: 1, name: 'Image alternative text 1' });
+        assert.equal(await heading.evaluate(element => element.getRootNode().activeElement === element), true);
+        const developer = page.getByRole('button', { name: 'Developer details for Image alternative text 1' });
+        await developer.press('Enter');
+        await page.getByText('Add an alt attribute.').waitFor();
+        assert.equal(await page.locator('#a11ye-content').evaluate(host => {
+            const content = host.shadowRoot.querySelector('.a11ye-content');
+            return content.scrollWidth <= content.clientWidth;
+        }), true);
+        await assertAccessible(page, '#a11ye-content');
+        await page.getByRole('button', { name: 'Back to content audit' }).press('Enter');
+        assert.equal(await trigger.evaluate(element => element.getRootNode().activeElement === element), true);
+    } finally {
+        await browser.close();
+    }
+});
+
+test('content audit keeps reading metrics available when suggestions are empty', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        const original = screens.content.result.data.report;
+        await load(page, [['a11ye-content', { ...screens.content, result: report({ ...original, items: [] }) }]]);
+        await page.getByText('This report has no suggestions. This does not confirm that the site is accessible.').waitFor();
+        await page.getByRole('tab', { name: 'Reading metrics (1 shown)' }).click();
+        await page.getByRole('table', { name: 'Reading metrics by page' }).waitFor();
+        await page.getByText('Grade 9', { exact: true }).last().waitFor();
+    } finally {
+        await browser.close();
+    }
+});
+
+test('refreshing a suggestion detail clears the old selection', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        const current = { ...screens.content, notice: null };
+        const original = current.result.data.report;
+        const next = { ...current, notice: { message: 'Data refreshed.', error: false }, result: report({ ...original, items: [{ ...original.items[0], category: 'link_text' }] }) };
+        await page.route(shared.ajaxUrl, route => route.fulfill({ json: { success: true, data: next }, headers: cors }));
+        await load(page, [['a11ye-content', current]]);
+        await page.getByRole('button', { name: `Review suggestion Image alternative text 1 for ${linked.page_url}` }).click();
+        await page.getByRole('button', { name: 'Refresh Data' }).click();
+        await page.getByRole('heading', { level: 1, name: 'Content Audit' }).waitFor();
+        await page.getByRole('button', { name: `Review suggestion Link text 1 for ${linked.page_url}` }).waitFor();
+        assert.equal(await page.getByRole('button', { name: 'Back to content audit' }).count(), 0);
+    } finally {
+        await browser.close();
+    }
+});
+
 const adminDocument = (data, title = data.view) => `<!doctype html><html lang="en"><head><title>${title} | WordPress</title></head><body>${viewMarkup(`a11ye-${data.view}`, data)}</body></html>`;
 const adminMenu = `<nav id="adminmenu" aria-label="WordPress"><ul><li class="toplevel_page_a11yengine"><ul class="wp-submenu">${Object.entries(links).map(([name, href]) => `<li><a href="${href}">${name}</a></li>`).join('')}</ul></li></ul></nav>`;
 
@@ -1244,6 +1312,8 @@ for (const [name, data] of Object.entries(screens)) {
                 await page.getByRole('button', { name: 'View active issues (1)' }).click();
             } else if (name === 'priorities') {
                 await page.getByRole('button', { name: 'View recommendation 1: Add alt text' }).click();
+            } else if (name === 'content') {
+                await page.getByRole('button', { name: `Review suggestion Image alternative text 1 for ${linked.page_url}` }).click();
             }
             for (const trigger of await page.locator('[data-slot="collapsible-trigger"]').all()) {
                 await trigger.click();
@@ -1612,6 +1682,7 @@ test('copying a content suggestion reports success and failure', async () => {
     try {
         const page = await browser.newPage();
         await load(page, [['a11ye-content', screens.content]]);
+        await page.getByRole('button', { name: `Review suggestion Image alternative text 1 for ${linked.page_url}` }).click();
         await page.evaluate(() => {
             Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.copied = text; } } });
         });

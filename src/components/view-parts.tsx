@@ -88,10 +88,11 @@ export function CopyButton({ text, what }: { text: string; what: string }) {
     </div>;
 }
 
-export function Report<T extends { items: unknown[] }>({ data, name, children }: {
+export function Report<T extends { items: unknown[] }>({ data, name, children, renderEmpty = false }: {
     data: { configured: boolean; links: { settings: string; scans: string }; result: ReportData<T> | null };
     name: string;
     children: (report: NonNullable<NonNullable<ReportData<T>['data']>['report']>) => ReactNode;
+    renderEmpty?: boolean;
 }) {
     if (!data.configured || !data.result) return <NotConfigured settingsUrl={data.links.settings} />;
     const { attempt, report } = data.result.data ?? { attempt: null, report: null };
@@ -105,7 +106,7 @@ export function Report<T extends { items: unknown[] }>({ data, name, children }:
             {report.generated_at && <p className="text-sm">Report generated: <time dateTime={report.generated_at}>{new Date(report.generated_at).toLocaleString()}</time>. It may not reflect changes made since then.</p>}
             {report.appUrl && <p className="text-sm"><a className="inline-block min-h-6" href={report.appUrl}>View the full {name} report in A11yEngine</a></p>}
             {report.truncated && <Message>Only the first {report.items.length} entries are shown. See a11yengine for the full report.</Message>}
-            {report.items.length ? children(report) : <p>This report has no recommendations. This does not confirm that the site is accessible.</p>}
+            {report.items.length || renderEmpty ? children(report) : <p>This report has no recommendations. This does not confirm that the site is accessible.</p>}
         </>}
     </>;
 }

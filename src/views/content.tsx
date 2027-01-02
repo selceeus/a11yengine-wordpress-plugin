@@ -1,7 +1,9 @@
-import { Badge } from '@/components/ui/badge';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Tabs } from 'radix-ui';
+import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { CopyButton, Disclosure, Facts, IssueLinks, Report, ScreenHeader, Section, label } from '@/components/view-parts';
-import type { ContentData, ContentItem } from '@/types';
+import { CopyButton, Disclosure, IssueLinks, Report, label } from '@/components/view-parts';
+import type { ContentData, ContentItem, ContentReport } from '@/types';
 
 const categories: Record<string, string> = {
     alt_text: 'Image alternative text',
@@ -12,58 +14,122 @@ const categories: Record<string, string> = {
     video_media: 'Video and media',
 };
 
-function Item({ item, name }: { item: ContentItem; name: string }) {
-    const context = item.page_url ? ` for ${item.page_url}` : '';
-    return <Section level={3} title={name}>
-        <div className="flex flex-wrap gap-2">
-            {item.severity && <Badge variant="secondary">Severity: {item.severity}</Badge>}
-            {item.wcag_criteria && <Badge variant="outline">WCAG {item.wcag_criteria}</Badge>}
-        </div>
-        {item.page_url && <p className="text-sm break-all">Page: {item.page_url}</p>}
-        {item.issue ? <IssueLinks issue={item.issue} /> : item.page?.editUrl && <p><a className="inline-block min-h-6" href={item.page.editUrl}>Edit page<span className="sr-only">{context}</span></a></p>}
-        {item.problem && <p>{item.problem}</p>}
-        {item.current_text && <div><h4 className="font-semibold">Current text</h4><p>{item.current_text}</p></div>}
-        {item.suggestion && <div className="space-y-2"><h4 className="font-semibold">Suggestion</h4><p>{item.suggestion}</p><CopyButton text={item.suggestion} what={`suggestion ${name}${context}`} /></div>}
-        {item.suggested_alt_text !== null && <div className="space-y-2"><h4 className="font-semibold">Suggested alt text</h4>
-            {item.suggested_alt_text === '' ? <p>Leave the alt text empty. The image appears to be decorative.</p> : <><p>{item.suggested_alt_text}</p><CopyButton text={item.suggested_alt_text} what={`alt text ${name}${context}`} /></>}
-        </div>}
-        {item.writer_note && <div><h4 className="font-semibold">Note for writers</h4><p>{item.writer_note}</p></div>}
-        {(item.developer_note || item.element_html) && <Disclosure label={`Developer details for ${name}`}>
-            {item.developer_note && <p>{item.developer_note}</p>}
-            {item.element_html && <pre className="border p-3 text-sm break-all whitespace-pre-wrap"><code>{item.element_html}</code></pre>}
-        </Disclosure>}
-    </Section>;
+type Selection = { report: ContentReport; index: number; name: string };
+
+function SuggestionBadges({ item }: { item: ContentItem }) {
+    return <div className="a11ye-clusters-badges">
+        <span className={`a11ye-issues-severity a11ye-issues-severity-${item.severity}`}>Severity: {label(item.severity) || 'Not available'}</span>
+        {item.wcag_criteria && <span>WCAG {item.wcag_criteria}</span>}
+    </div>;
 }
 
 export function Content({ data }: { data: ContentData }) {
-    return <div className="a11ye-content mx-auto max-w-6xl space-y-6 py-6">
-        <ScreenHeader title="Content Audit">AI suggestions for editorial accessibility. Check every suggestion against the page before using it.</ScreenHeader>
-        <Report data={data} name="content audit">{report => {
-            const groups = new Map<string, ContentItem[]>();
-            report.items.forEach(item => groups.set(item.category, [...(groups.get(item.category) ?? []), item]));
+    const report = data.result?.data?.report ?? null;
+    const [selection, setSelection] = useState<Selection | null>(null);
+    const headingRef = useRef<HTMLHeadingElement>(null);
+    const buttons = useRef(new Map<number, HTMLButtonElement>());
+    const focusTarget = useRef<'heading' | 'list' | null>(null);
+    const returnIndex = useRef(0);
+    const selected = selection && selection.report === report ? report.items[selection.index] : null;
+
+    useEffect(() => {
+        if (selection && selection.report !== report) {
+            focusTarget.current = 'heading';
+            setSelection(null);
+        }
+    }, [report, selection]);
+
+    useLayoutEffect(() => {
+        if (focusTarget.current === 'heading') headingRef.current?.focus();
+        if (focusTarget.current === 'list') buttons.current.get(returnIndex.current)?.focus();
+        focusTarget.current = null;
+    }, [selection]);
+
+    function openSuggestion(currentReport: ContentReport, index: number, name: string) {
+        focusTarget.current = 'heading';
+        setSelection({ report: currentReport, index, name });
+    }
+
+    function backToAudit() {
+        if (selection) returnIndex.current = selection.index;
+        focusTarget.current = 'list';
+        setSelection(null);
+    }
+
+    return <div className="a11ye-content a11ye-clusters a11ye-content-audit">
+        {selected && <div className="a11ye-clusters-navigation"><Button type="button" variant="outline" className="min-h-11" onClick={backToAudit}>Back to content audit</Button></div>}
+        <header className="a11ye-clusters-heading">
+            <h1 ref={headingRef} tabIndex={-1}>{selected ? selection?.name : 'Content Audit'}</h1>
+            {!selected && <p>AI suggestions for editorial accessibility. Check every suggestion against the page before using it.</p>}
+        </header>
+        <Report data={data} name="content audit" renderEmpty>{currentReport => {
+            if (selected && selection) {
+                const context = selected.page_url ? ` for ${selected.page_url}` : '';
+                return <>
+                    <SuggestionBadges item={selected} />
+                    <section className="a11ye-clusters-card">
+                        {selected.page_url && <p>{selected.page_url}</p>}
+                        {selected.problem && <p>{selected.problem}</p>}
+                        {selected.issue ? <IssueLinks issue={selected.issue} /> : selected.page?.editUrl && <p><a className="inline-block min-h-6" href={selected.page.editUrl}>Edit page<span className="sr-only">{context}</span></a></p>}
+                    </section>
+                    {selected.current_text && <section className="a11ye-clusters-card"><h2>Current text</h2><p>{selected.current_text}</p></section>}
+                    <div className="a11ye-content-audit-details">
+                        <section className="a11ye-clusters-card a11ye-clusters-highlight">
+                            <h2>Suggestion</h2>
+                            {selected.suggestion ? <><p>{selected.suggestion}</p><CopyButton text={selected.suggestion} what={`suggestion ${selection.name}${context}`} /></> : <p>Not available</p>}
+                            {selected.suggested_alt_text !== null && <div className="space-y-2"><h3 className="font-semibold">Suggested alt text</h3>
+                                {selected.suggested_alt_text === '' ? <p>Leave the alt text empty. The image appears to be decorative.</p> : <><p>{selected.suggested_alt_text}</p><CopyButton text={selected.suggested_alt_text} what={`alt text ${selection.name}${context}`} /></>}
+                            </div>}
+                        </section>
+                        <section className="a11ye-clusters-card"><h2>Note for writers</h2><p>{selected.writer_note || 'Not available'}</p></section>
+                    </div>
+                    {(selected.developer_note || selected.element_html) && <section className="a11ye-clusters-card"><Disclosure label={`Developer details for ${selection.name}`}>
+                        {selected.developer_note && <p>{selected.developer_note}</p>}
+                        {selected.element_html && <pre className="border p-3 text-sm break-all whitespace-pre-wrap"><code>{selected.element_html}</code></pre>}
+                    </Disclosure></section>}
+                </>;
+            }
+            const counts = new Map<string, number>();
+            const suggestions = currentReport.items.map((item, index) => {
+                const ordinal = (counts.get(item.category) ?? 0) + 1;
+                counts.set(item.category, ordinal);
+                return { item, index, name: `${categories[item.category] ?? label(item.category) ?? 'Other'} ${ordinal}` };
+            });
             return <>
-                <Facts facts={[
-                    ['Pages analyzed', report.pages_analyzed],
-                    ['Average reading level', report.avg_reading_level],
-                    ['Average reading time', report.avg_reading_time_seconds === null ? null : `${report.avg_reading_time_seconds} seconds`],
-                    ['Suggestions', report.items.length],
-                ]} />
-                {[...groups].map(([category, items]) => <section key={category} className="space-y-4">
-                    <h2 className="text-xl font-semibold">{categories[category] ?? label(category)} ({items.length})</h2>
-                    {items.map((item, index) => <Item key={index} item={item} name={`${categories[category] ?? label(category)} ${index + 1}`} />)}
-                </section>)}
-                {report.reading_metrics.length > 0 && <Section title="Reading metrics" description="Only the analyzed pages are listed.">
-                    <Table containerLabel="Scrollable reading metrics">
-                        <TableCaption>Reading metrics by page</TableCaption>
-                        <TableHeader><TableRow>{['Page', 'Reading level', 'Reading time', 'Words'].map(title => <TableHead key={title} scope="col">{title}</TableHead>)}</TableRow></TableHeader>
-                        <TableBody>{report.reading_metrics.map(metric => <TableRow key={metric.page_url}>
-                            <TableHead scope="row" className="min-w-48 py-2 font-normal break-all whitespace-normal">{metric.page_url}</TableHead>
-                            <TableCell>{metric.reading_level ?? 'Not available'}</TableCell>
-                            <TableCell>{metric.reading_time ?? 'Not available'}</TableCell>
-                            <TableCell>{metric.word_count ?? 'Not available'}</TableCell>
-                        </TableRow>)}</TableBody>
-                    </Table>
-                </Section>}
+                <div className="a11ye-content-audit-summary">
+                    <section className="a11ye-clusters-card a11ye-clusters-dark"><h2>Suggestions{currentReport.truncated ? ' shown' : ''}</h2><p className="a11ye-clusters-total">{suggestions.length}</p></section>
+                    <section className="a11ye-clusters-card"><h2>Pages analyzed</h2><p className="a11ye-clusters-stat-number">{currentReport.pages_analyzed}</p></section>
+                    <section className="a11ye-clusters-card"><h2>Average reading time</h2><p className="a11ye-clusters-stat-number">{currentReport.avg_reading_time_seconds ?? 'Not available'}</p>{currentReport.avg_reading_time_seconds !== null && <p>seconds</p>}</section>
+                    <section className="a11ye-clusters-card a11ye-clusters-highlight"><h2>Average reading level</h2><p className="a11ye-content-audit-level">{currentReport.avg_reading_level || 'Not available'}</p></section>
+                </div>
+                <Tabs.Root defaultValue="suggestions">
+                    <Tabs.List className="a11ye-content-tabs" aria-label="Content audit sections">
+                        <Tabs.Trigger value="suggestions" asChild><Button type="button" variant="outline" className="min-h-11">Suggestions ({suggestions.length}{currentReport.truncated ? ' shown' : ''})</Button></Tabs.Trigger>
+                        <Tabs.Trigger value="metrics" asChild><Button type="button" variant="outline" className="min-h-11">Reading metrics ({currentReport.reading_metrics.length} shown)</Button></Tabs.Trigger>
+                    </Tabs.List>
+                    <Tabs.Content value="suggestions" className="a11ye-content-audit-panel">
+                        {suggestions.length ? <div className="a11ye-content-audit-suggestions">{suggestions.map(({ item, index, name }) => <article key={index} className="a11ye-clusters-card">
+                            <SuggestionBadges item={item} /><h2>{name}</h2>
+                            {item.page_url && <p className="a11ye-clusters-muted">{item.page_url}</p>}
+                            {item.problem && <p>{item.problem}</p>}
+                            <Button ref={element => { if (element) buttons.current.set(index, element); else buttons.current.delete(index); }} type="button" className="min-h-11" onClick={() => openSuggestion(currentReport, index, name)}>Review suggestion<span className="sr-only"> {name}{item.page_url ? ` for ${item.page_url}` : ''}</span></Button>
+                        </article>)}</div> : <p>This report has no suggestions. This does not confirm that the site is accessible.</p>}
+                    </Tabs.Content>
+                    <Tabs.Content value="metrics" className="a11ye-content-audit-panel">
+                        <section className="a11ye-clusters-card"><h2>Reading metrics</h2><p>Only the reading metrics included in this report are listed.</p>
+                            {currentReport.reading_metrics.length ? <Table containerLabel="Scrollable reading metrics" role="table">
+                                <TableCaption>Reading metrics by page</TableCaption>
+                                <TableHeader role="rowgroup"><TableRow role="row">{['Page', 'Reading level', 'Reading time', 'Words'].map(title => <TableHead key={title} scope="col" role="columnheader">{title}</TableHead>)}</TableRow></TableHeader>
+                                <TableBody role="rowgroup">{currentReport.reading_metrics.map((metric, index) => <TableRow key={`${metric.page_url}-${index}`} role="row">
+                                    <TableHead scope="row" role="rowheader"><span className="a11ye-clusters-cell-label" aria-hidden="true">Page</span><span>{metric.page_url}</span></TableHead>
+                                    <TableCell role="cell"><span className="a11ye-clusters-cell-label" aria-hidden="true">Reading level</span><span>{metric.reading_level ?? 'Not available'}</span></TableCell>
+                                    <TableCell role="cell"><span className="a11ye-clusters-cell-label" aria-hidden="true">Reading time</span><span>{metric.reading_time ?? 'Not available'}</span></TableCell>
+                                    <TableCell role="cell"><span className="a11ye-clusters-cell-label" aria-hidden="true">Words</span><span>{metric.word_count ?? 'Not available'}</span></TableCell>
+                                </TableRow>)}</TableBody>
+                            </Table> : <p>No reading metrics were included in this report.</p>}
+                        </section>
+                    </Tabs.Content>
+                </Tabs.Root>
             </>;
         }}</Report>
     </div>;
