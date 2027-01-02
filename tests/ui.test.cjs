@@ -928,6 +928,34 @@ test('permissions and status history explain the existing API key boundary', asy
     }
 });
 
+test('settings summarize only available connection and page-matching diagnostics', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ viewport: { width: 320, height: 800 } });
+        const diagnostics = { checks: [
+            { label: 'Connection', ok: true, detail: 'The app responded and accepted the API key.' },
+            { label: 'Page matching', ok: false, detail: '1 of the 2 highest-priority issues match a published page on this site.' },
+        ], unmatched: ['https://example.test/a-very-long-unmatched-path/'] };
+        await load(page, [['a11ye-settings', { ...settings, notice: null, diagnostics }]]);
+        const summary = page.locator('.a11ye-settings-summary');
+        await summary.getByText('Connected', { exact: true }).waitFor();
+        await summary.getByText('Page matching needs attention').waitFor();
+        assert.equal(await summary.getByText('Property: Example').count(), 1);
+        assert.equal(await page.getByLabel('API key', { exact: true }).inputValue(), '');
+        assert.deepEqual(await page.getByLabel('API key', { exact: true }).evaluate(input => {
+            const style = getComputedStyle(input);
+            return { borderStyle: style.borderStyle, borderWidth: style.borderWidth, borderColor: style.borderColor };
+        }), { borderStyle: 'solid', borderWidth: '1px', borderColor: 'rgb(115, 115, 115)' });
+        await assertAccessible(page, '#a11ye-settings');
+        await load(page, [['a11ye-settings', { ...settings, notice: null, diagnostics: { checks: [{ label: 'Connection', ok: false, detail: 'Connection failed.' }], unmatched: [] } }]]);
+        await page.locator('.a11ye-settings-summary').getByText('Needs attention', { exact: true }).waitFor();
+        await page.getByText('Page matching information is not available.').waitFor();
+        assert.equal(await page.locator('.a11ye-settings-summary').getByText('Connected', { exact: true }).count(), 0);
+    } finally {
+        await browser.close();
+    }
+});
+
 test('WebMCP setting is keyboard operable and saves with its nonce', async () => {
     const browser = await chromium.launch();
     try {
@@ -941,13 +969,17 @@ test('WebMCP setting is keyboard operable and saves with its nonce', async () =>
             json: { success: true, data: { ...settings, webmcpEnabled: true, notice: { message: 'WebMCP enabled.', error: false } } },
             headers: cors,
         }));
+        await page.keyboard.press('Tab');
+        const save = page.getByRole('button', { name: 'Save WebMCP setting' });
+        assert.equal(await save.evaluate(button => button.getRootNode().activeElement === button), true);
         const [request] = await Promise.all([
             page.waitForRequest(settings.ajaxUrl),
-            page.getByRole('button', { name: 'Save WebMCP setting' }).click(),
+            page.keyboard.press('Enter'),
         ]);
         assert.match(request.postData(), /name="_wpnonce"\r\n\r\nwebmcp-nonce/);
         assert.match(request.postData(), /name="enabled"\r\n\r\n1/);
         await page.getByRole('status').filter({ hasText: 'WebMCP enabled.' }).waitFor();
+        assert.equal(await page.locator('[data-admin-action-notice]').evaluate(notice => notice.getRootNode().activeElement === notice), true);
         assert.equal(await checkbox.isChecked(), true);
     } finally {
         await browser.close();
@@ -1077,6 +1109,134 @@ test('overview uses the shared navigation and screen heading', async () => {
         assert.equal(await dialog.count(), 0);
         assert.equal(await queue.evaluate(element => element.getRootNode().activeElement === element), true);
         assert.equal(await page.getByText('Job Management').count(), 0);
+    } finally {
+        await browser.close();
+    }
+});
+
+test('command panel supports keyboard navigation, typed commands and scan confirmation', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ viewport: { width: 320, height: 800 } });
+        await page.evaluate(() => {
+            Object.defineProperty(window, 'SpeechRecognition', { value: undefined, configurable: true });
+            Object.defineProperty(window, 'webkitSpeechRecognition', { value: undefined, configurable: true });
+        });
+        await load(page, [['a11ye-overview', overview]]);
+        const trigger = page.getByRole('button', { name: 'Command' });
+        await trigger.focus();
+        await trigger.press('Enter');
+        const dialog = page.getByRole('dialog', { name: 'Voice command' });
+        await dialog.waitFor();
+        assert.equal(await dialog.getByRole('heading', { name: 'Voice command' }).evaluate(element => element.getRootNode().activeElement === element), true);
+        await dialog.getByText('Voice recognition is not available in this browser.', { exact: false }).waitFor();
+        assert.equal(await dialog.getByRole('link', { name: 'Go to Issues' }).getAttribute('href'), links.issues);
+        for (const name of ['Close', 'Go to Issues', 'Open Issue Clusters', 'Open Content Audit', 'Start a scan']) {
+            await page.keyboard.press('Tab');
+            assert.equal(await dialog.evaluate(element => element.getRootNode().activeElement.textContent.trim()), name);
+        }
+        await page.keyboard.press('Tab');
+        await page.keyboard.type('open issues');
+        await page.keyboard.press('Tab');
+        await page.keyboard.press('Enter');
+        assert.equal(await dialog.getByRole('link', { name: 'Open Issues', exact: true }).getAttribute('href'), links.issues);
+        await dialog.getByLabel('Or type a command').fill('Open Content Audit!');
+        await dialog.getByRole('button', { name: 'Run command' }).click();
+        assert.equal(await dialog.getByRole('link', { name: 'Open Content Audit', exact: true }).last().getAttribute('href'), links.content);
+        await dialog.getByLabel('Or type a command').fill('show highest-risk cluster');
+        await dialog.getByRole('button', { name: 'Run command' }).click();
+        await dialog.getByRole('status').getByText('Command not recognized.', { exact: false }).waitFor();
+        assert.equal(await dialog.getByRole('link', { name: 'Open Content Audit', exact: true }).count(), 1);
+        await assertAccessible(page, '#a11ye-overview');
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+        assert.equal(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth), true);
+        await page.keyboard.press('Escape');
+        assert.equal(await trigger.evaluate(element => element.getRootNode().activeElement === element), true);
+        await trigger.press('Enter');
+        const queue = page.getByRole('button', { name: 'Queue Scan' });
+        await queue.focus();
+        assert.equal(await dialog.count(), 0);
+        assert.equal(await queue.evaluate(element => element.getRootNode().activeElement === element), true);
+        await trigger.press('Enter');
+        await dialog.getByLabel('Or type a command').fill('start a scan');
+        await dialog.getByRole('button', { name: 'Run command' }).click();
+        const scanDialog = page.getByRole('dialog', { name: 'Queue a property scan?' });
+        await scanDialog.waitFor();
+        assert.equal(await scanDialog.getByRole('checkbox').isChecked(), false);
+        await page.keyboard.press('Escape');
+        assert.equal(await trigger.evaluate(element => element.getRootNode().activeElement === element), true);
+    } finally {
+        await browser.close();
+    }
+});
+
+test('scan commands remain unavailable without a selected property', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        await load(page, [['a11ye-overview', { ...overview, propertySelected: false }]]);
+        await page.getByRole('button', { name: 'Command' }).click();
+        const dialog = page.getByRole('dialog', { name: 'Voice command' });
+        assert.equal(await dialog.getByRole('button', { name: 'Start a scan' }).isDisabled(), true);
+        await dialog.getByLabel('Or type a command').fill('queue scan');
+        await dialog.getByRole('button', { name: 'Run command' }).click();
+        await dialog.getByRole('status').getByText('A scan cannot be queued now.', { exact: false }).waitFor();
+        assert.equal(await page.getByRole('dialog', { name: 'Queue a property scan?' }).count(), 0);
+    } finally {
+        await browser.close();
+    }
+});
+
+test('voice recognition requires consent, reviews speech and stops when the panel closes', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        await page.route('https://example.test/wp-admin/admin.php?*', route => {
+            const data = route.request().url() === links.issues ? screens.issues : overview;
+            return route.fulfill({ contentType: 'text/html', body: adminDocument(data) });
+        });
+        await page.goto(links.overview);
+        await page.evaluate(() => {
+            window.speechInstances = [];
+            window.SpeechRecognition = class {
+                constructor() { window.speechInstances.push(this); this.aborted = false; this.started = false; }
+                start() { this.started = true; }
+                abort() { this.aborted = true; }
+            };
+        });
+        await load(page, [['a11ye-overview', overview]]);
+        const trigger = page.getByRole('button', { name: 'Command' });
+        await trigger.click();
+        const dialog = page.getByRole('dialog', { name: 'Voice command' });
+        const start = dialog.getByRole('button', { name: 'Start listening' });
+        assert.equal(await start.isDisabled(), true);
+        assert.match(await dialog.textContent(), /Audio may be sent to the browser provider/);
+        await dialog.getByRole('checkbox').check();
+        await start.click();
+        assert.equal(await page.evaluate(() => window.speechInstances[0].started), true);
+        await page.evaluate(() => window.speechInstances[0].onresult({ results: [[{ transcript: 'open issues' }]] }));
+        await page.waitForFunction(() => document.querySelector('#a11ye-overview').shadowRoot.querySelector('.a11ye-command-panel form input').value === 'open issues');
+        assert.equal(await dialog.getByLabel('Or type a command').inputValue(), 'open issues');
+        assert.equal(await dialog.getByRole('link', { name: 'Open Issues', exact: true }).count(), 0);
+        await dialog.getByRole('button', { name: 'Run command' }).click();
+        assert.equal(await dialog.getByRole('link', { name: 'Open Issues', exact: true }).getAttribute('href'), links.issues);
+        await page.keyboard.press('Escape');
+        assert.equal(await page.evaluate(() => window.speechInstances[0].aborted), true);
+        assert.equal(await trigger.evaluate(element => element.getRootNode().activeElement === element), true);
+        await trigger.click();
+        assert.equal(await dialog.getByRole('checkbox').isChecked(), false);
+        await dialog.getByRole('checkbox').check();
+        await start.click();
+        await page.evaluate(() => {
+            window.speechInstances[1].onerror({ error: 'not-allowed' });
+        });
+        await dialog.getByRole('status').getByText('Speech recognition failed (not-allowed).', { exact: false }).waitFor();
+        assert.equal(await page.evaluate(() => window.speechInstances[1].aborted), true);
+        assert.equal(await start.isEnabled(), true);
+        await start.click();
+        await dialog.getByRole('link', { name: 'Go to Issues' }).click();
+        await page.getByRole('heading', { name: 'Issues', exact: true }).waitFor();
+        assert.equal(await page.evaluate(() => window.speechInstances[2].aborted), true);
     } finally {
         await browser.close();
     }

@@ -13,6 +13,7 @@ import {
     type LucideIcon,
 } from 'lucide-react';
 import { ActionForm, type AdminForms } from '@/components/admin-forms';
+import { CommandPanel } from '@/components/command-panel';
 import { Button } from '@/components/ui/button';
 import type { AdminFormData, Links } from '@/types';
 
@@ -57,6 +58,11 @@ export function AdminHeader({ data, forms }: {
             <a className="a11ye-admin-brand" href={data.links.overview} aria-label="A11yEngine overview">
                 <img src={data.logoUrl} alt="" width="192" height="30" />
             </a>
+            <CommandPanel
+                links={data.links}
+                canScan={data.propertySelected && forms.pending === null}
+                openScan={() => dialogRef.current?.showModal()}
+            />
         </div>
         <div className="a11ye-admin-header-inner">
             <Button

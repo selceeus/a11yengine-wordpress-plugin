@@ -49,6 +49,8 @@ The **a11yengine** menu contains:
 
 Every admin screen has a shared header with navigation, **Refresh Data** for the current screen, and **Queue Scan**. Queueing a property scan requires confirming the whole-property scan in a dialog.
 
+**Command** offers typed commands and links to the existing admin screens. In supported browsers, speech recognition is optional and starts only after agreeing to the privacy notice and selecting **Start listening**. The browser may send audio to its speech recognition provider; check the provider's privacy terms before using it. Recognized speech is placed in the command field for review and is not run automatically. Closing the panel stops listening. Voice is unavailable in unsupported browsers, but typing and links remain available. A scan command opens the existing confirmation; it does not queue a scan by itself.
+
 | Screen | Contents |
 |---|---|
 | Overview | Scan status, active issue counts by severity, the next fixes, the largest issue clusters and content tasks. |
