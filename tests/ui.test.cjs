@@ -1578,6 +1578,69 @@ test('overview does not infer a latest scan when completion dates are missing', 
     try {
         const page = await browser.newPage();
         await load(page, [['a11ye-overview', {
+test('designed data tables preserve padding and vertically center cells at every viewport', async () => {
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage({ viewport: { width: 1240, height: 800 } });
+        const completed = scanItem({ status: 'completed', active: false, total_violations: 2, pages_scanned: 3, completed_at: '2026-12-01T00:00:00Z' });
+        await load(page, [
+            ['a11ye-issues', screens.issues],
+            ['a11ye-clusters', screens.clusters],
+            ['a11ye-content', screens.content],
+            ['a11ye-scans', { ...scansView, scans: history([completed]) }],
+            ['a11ye-overview', { ...overview, notice: null, scans: history([completed]) }],
+        ]);
+        const cluster = page.locator('#a11ye-clusters');
+        await cluster.getByRole('button', { name: 'View cluster Images without alternatives' }).click();
+        await cluster.getByRole('button', { name: 'View active issues (1)' }).click();
+        await page.locator('#a11ye-content').getByRole('tab', { name: 'Reading metrics (1 shown)' }).click();
+        await page.locator('#a11ye-overview').getByText('View as table').click();
+
+        for (const width of [1240, 768, 390, 320]) {
+            await page.setViewportSize({ width, height: 800 });
+            for (const id of ['a11ye-issues', 'a11ye-clusters', 'a11ye-content', 'a11ye-scans', 'a11ye-overview']) {
+                const table = page.locator(`#${id}`).locator(width < 700 && id === 'a11ye-overview' ? '.a11ye-overview-history-narrow table' : 'table').first();
+                const layout = await table.evaluate(element => {
+                    const row = element.querySelector('tbody tr');
+                    const head = element.querySelector('thead th');
+                    const cells = [...row.children];
+                    return {
+                        headPadding: getComputedStyle(head).padding,
+                        headAlignment: getComputedStyle(head).verticalAlign,
+                        rowPadding: getComputedStyle(row).padding,
+                        cells: cells.map(cell => {
+                            const style = getComputedStyle(cell);
+                            const [label, value] = [...cell.children].map(child => child.getBoundingClientRect());
+                            return {
+                                padding: style.padding, gap: style.columnGap, labelWidth: label?.width,
+                                verticalAlignment: style.verticalAlign, gridAlignment: style.alignItems,
+                                centerDifference: label && value ? Math.abs(label.y + label.height / 2 - value.y - value.height / 2) : null,
+                            };
+                        }),
+                    };
+                });
+                assert.equal(layout.headPadding, '9px 8px', `${id} header padding at ${width}px`);
+                assert.equal(layout.headAlignment, 'middle', `${id} header alignment at ${width}px`);
+                for (const cell of layout.cells) assert.equal(cell.verticalAlignment, 'middle', `${id} cell alignment at ${width}px`);
+                if (width < 1000 && id !== 'a11ye-overview') {
+                    assert.equal(layout.rowPadding, '4px 12px', `${id} card padding at ${width}px`);
+                    for (const cell of layout.cells) {
+                        assert.equal(cell.padding, '8px 0px', `${id} card cell padding at ${width}px`);
+                        assert.equal(cell.gap, '8px', `${id} card column gap at ${width}px`);
+                        assert.equal(cell.labelWidth, width <= 419 ? 88 : 120, `${id} label width at ${width}px`);
+                        assert.equal(cell.gridAlignment, 'center', `${id} stacked cell alignment at ${width}px`);
+                        assert.ok(cell.centerDifference !== null && cell.centerDifference <= 1, `${id} label and value centers at ${width}px differ by ${cell.centerDifference}px`);
+                    }
+                } else {
+                    for (const cell of layout.cells) assert.equal(cell.padding, '9px 8px', `${id} cell padding at ${width}px`);
+                }
+            }
+        }
+    } finally {
+        await browser.close();
+    }
+});
+
             ...overview, notice: null,
             scans: history([
                 scanItem({ id: 1, status: 'completed', active: false, total_violations: 4, completed_at: null }),
