@@ -79,13 +79,21 @@ function add_action(...$args)
 {
     $GLOBALS['hooks'][] = $args;
 }
+function remove_all_actions(string $hook): void
+{
+    $GLOBALS['hooks'] = array_values(array_filter($GLOBALS['hooks'], function ($registered) use ($hook) {
+        return $registered[0] !== $hook;
+    }));
+}
 function add_menu_page(...$args)
 {
     $GLOBALS['menu_pages'][] = $args;
+    return 'toplevel_page_'.$args[3];
 }
 function add_submenu_page(...$args)
 {
     $GLOBALS['submenu_pages'][] = $args;
+    return $args[0] === $args[4] ? 'toplevel_page_'.$args[4] : 'a11yengine_page_'.$args[4];
 }
 function add_filter(...$args)
 {
@@ -359,6 +367,9 @@ function home_url($path)
 }
 function get_current_screen()
 {
+    if (array_key_exists('current_screen', $GLOBALS)) {
+        return $GLOBALS['current_screen'];
+    }
     return new class {
         public $base = 'post';
 
@@ -481,6 +492,54 @@ expect(array_column($GLOBALS['submenu_pages'], 4) === ['a11yengine', 'a11yengine
 foreach ($GLOBALS['submenu_pages'] as $page) {
     expect($page[3] === 'manage_options' && is_callable($page[5]), 'Every submenu must require administrator permission.');
 }
+$noticeHook = array_values(array_filter($GLOBALS['hooks'], function ($registered) {
+    return $registered[0] === 'in_admin_header';
+}));
+expect(count($noticeHook) === 1 && is_callable($noticeHook[0][1]) && $noticeHook[0][2] === PHP_INT_MAX, 'Notice isolation must run after other header callbacks and before WordPress prints notices.');
+$registeredHooks = $GLOBALS['hooks'];
+$renderNotices = function () {
+    return screen_html(function () {
+        foreach ($GLOBALS['hooks'] as $registered) {
+            if (in_array($registered[0], ['admin_notices', 'all_admin_notices'], true)) {
+                call_user_func($registered[1]);
+            }
+        }
+    });
+};
+$externalNotice = function () {
+    echo '<div class="notice notice-warning">Another plugin warning.</div>';
+};
+$screenIds = ['toplevel_page_a11yengine'];
+foreach (array_slice($GLOBALS['submenu_pages'], 1) as $submenu) {
+    $screenIds[] = 'a11yengine_page_'.$submenu[4];
+}
+foreach ($screenIds as $screenId) {
+    $GLOBALS['hooks'] = $registeredHooks;
+    $GLOBALS['current_screen'] = (object) ['id' => $screenId];
+    add_action('admin_notices', $externalNotice, PHP_INT_MAX);
+    add_action('all_admin_notices', $externalNotice, PHP_INT_MAX);
+    expect(substr_count($renderNotices(), 'Another plugin warning.') === 2, 'Both WordPress notice hooks must initially render the external warning.');
+    call_user_func($noticeHook[0][1]);
+    expect($renderNotices() === '', 'External notices must not render on the A11yEngine screen: '.$screenId);
+    expect($GLOBALS['hooks'] === $registeredHooks, 'Notice isolation must preserve all other WordPress hooks.');
+}
+foreach (['dashboard', 'plugins', 'post', 'a11yengine_page_other-plugin', null] as $screenId) {
+    $GLOBALS['hooks'] = $registeredHooks;
+    $GLOBALS['current_screen'] = $screenId === null ? null : (object) ['id' => $screenId];
+    add_action('admin_notices', $externalNotice);
+    add_action('all_admin_notices', $externalNotice);
+    call_user_func($noticeHook[0][1]);
+    expect(substr_count($renderNotices(), 'Another plugin warning.') === 2, 'Other WordPress screens and missing screen context must retain external notices.');
+}
+$GLOBALS['hooks'] = $registeredHooks;
+$GLOBALS['current_screen'] = (object) ['id' => 'toplevel_page_a11yengine'];
+$GLOBALS['allowed'] = false;
+add_action('admin_notices', $externalNotice);
+call_user_func($noticeHook[0][1]);
+expect(substr_count($renderNotices(), 'Another plugin warning.') === 1, 'Users without A11yEngine admin access must not change WordPress notice hooks.');
+$GLOBALS['allowed'] = true;
+$GLOBALS['hooks'] = $registeredHooks;
+unset($GLOBALS['current_screen']);
 $favicon = dirname(A11YENGINE_WORDPRESS_FILE).'/favicon.svg';
 expect(is_file($favicon), 'The navigation favicon must be included in the plugin package.');
 $svg = new DOMDocument;
