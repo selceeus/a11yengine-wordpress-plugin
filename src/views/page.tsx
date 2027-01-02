@@ -219,7 +219,7 @@ export function Page({ data: initialData, host }: { data: PageData; host: HTMLEl
         {data.webmcp && <WebMcpTools data={data} />}
         <h3 data-a11ye-page-heading tabIndex={-1} className="a11ye-editor-heading">Page accessibility</h3>
         {!data.published ? <p>Issues are matched to a published URL. Publish this page and scan it to see them here.</p> : !data.result ? <p>Connect a11yengine and select a property to see issues for this page.</p> : <>
-            <ResultStatus result={data.result} />
+            <ResultStatus result={data.result} showMetadata={false} />
             <MismatchWarning mismatch={data.urlMismatch} />
             {freshness?.active && <Message>A scan covering this page was queued or running when this page loaded. These results are from before it.</Message>}
             {freshness?.edited && <Message>Edited since the last scan; results may be outdated.</Message>}
@@ -230,7 +230,7 @@ export function Page({ data: initialData, host }: { data: PageData; host: HTMLEl
                     <Button type="button" variant={severity === 'all' ? 'default' : 'outline'} className="min-h-11" aria-pressed={severity === 'all'} onClick={() => setSeverity('all')}>All {list.meta.total}</Button>
                     {severities.map(value => <Button key={value} type="button" variant={severity === value ? 'default' : 'outline'} className="min-h-11" aria-pressed={severity === value} onClick={() => setSeverity(value)}>{label(value)} {counts?.[value] ?? '—'}</Button>)}
                 </div>
-                {data.counts && <ResultStatus result={data.counts} />}
+                {data.counts && <ResultStatus result={data.counts} showMetadata={false} />}
                 {counts && counts.total !== list.meta.total && <p className="a11ye-editor-muted">Severity totals and the issue list were fetched separately and do not currently agree.</p>}
                 {!counts && <p className="a11ye-editor-muted">Severity totals are unavailable. Reload the page to request them again.</p>}
                 <p className="a11ye-editor-muted">Matched to this page's published URL. Scan coverage is unknown.</p>
@@ -269,9 +269,9 @@ export function FrontendIssues({ data, onPageChange, overlay = false }: { data: 
         <p>Active issues matched to this page's published URL. Scan coverage is unknown.</p>
         {!overlay && <p><a href={data.closeUrl}>Close page issues</a>{data.editorUrl && <> | <a href={data.editorUrl}>Open page accessibility editor</a></>}</p>}
         {overlay && data.editorUrl && <p><a href={data.editorUrl}>Open page accessibility editor</a></p>}
-        <ResultStatus result={data.counts} />
+        <ResultStatus result={data.counts} showMetadata={false} />
         {counts && <p>{counts.total} active {counts.total === 1 ? 'issue' : 'issues'}: {counts.critical} critical, {counts.high} high, {counts.medium} medium, {counts.low} low.</p>}
-        <ResultStatus result={data.issues} />
+        <ResultStatus result={data.issues} showMetadata={false} />
         {list && (list.data.length ? <>
             <p>Page {list.meta.page} of {list.meta.last_page}; {list.meta.total} active {list.meta.total === 1 ? 'issue' : 'issues'}.</p>
             <ul className="list-inside list-disc space-y-4">{list.data.map(issue => <li key={issue.id} className="border-t pt-3">

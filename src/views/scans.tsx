@@ -88,7 +88,7 @@ export function Scans({ data, forms }: { data: ScansData; forms: AdminForms<Admi
             </div>
             <section className="a11ye-clusters-card">
                 <h2>Recent scans</h2>
-                {data.scans && <ResultStatus result={data.scans} />}
+                {data.scans && <ResultStatus result={data.scans} showMetadata={false} />}
                 {data.scans?.data && (scans.length ? <Table containerLabel="Scrollable recent scans" role="table">
                     <TableCaption>The 20 most recent scans</TableCaption>
                     <TableHeader role="rowgroup"><TableRow role="row">{['Scan', 'Scope', 'Status', 'Pages scanned', 'Issues found', 'Requested', 'Completed'].map(title => <TableHead key={title} scope="col" role="columnheader">{title}</TableHead>)}</TableRow></TableHeader>

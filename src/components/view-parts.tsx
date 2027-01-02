@@ -102,7 +102,7 @@ export function Report<T extends { items: unknown[] }>({ data, name, children, r
     const { attempt, report } = data.result.data ?? { attempt: null, report: null };
     const generating = attempt?.status === 'pending' || attempt?.status === 'processing';
     return <>
-        <ResultStatus result={data.result} reportGeneratedAt={report?.generated_at} />
+        <ResultStatus result={data.result} showMetadata={false} />
         {generating && <Message>A new {name} report is being generated.{report ? ' The previous report is shown below.' : ''}</Message>}
         {attempt?.status === 'failed' && <Message error>The latest {name} generation failed. <a href={data.links.scans}>Try again from Scans</a>.{report ? ' The previous report is shown below.' : ''}</Message>}
         {data.result.data && !report && !generating && attempt?.status !== 'failed' && <Message>No {name} report has been generated yet. <a href={data.links.scans}>Generate one from Scans</a>.</Message>}

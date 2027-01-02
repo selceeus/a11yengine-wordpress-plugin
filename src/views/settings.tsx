@@ -36,7 +36,7 @@ export function Settings({ data, forms }: { data: SettingsData; forms: AdminForm
                     </ActionForm>
                 </Section>
                 {properties && <Section title="Property selection" description={`Select the property whose base URL matches this site: ${siteUrl}. Selecting a property is not an API-key access boundary.`}>
-                    <ResultStatus result={properties} />
+                    <ResultStatus result={properties} showMetadata={false} />
                     {properties.data && <ActionForm forms={forms} action="property">
                         <div className="space-y-2 [&>[data-slot=native-select-wrapper]]:w-full">
                             <Label htmlFor="a11ye-property">Property and base URL</Label>
