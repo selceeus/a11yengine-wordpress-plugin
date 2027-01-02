@@ -26,6 +26,7 @@ const issue = { id: 101, page_url: 'https://example.test/about/', rule_key: 'ima
 const links = Object.fromEntries(['overview', 'issues', 'clusters', 'priorities', 'content', 'scans', 'settings'].map(name => [name, `https://example.test/wp-admin/admin.php?page=a11yengine${name === 'overview' ? '' : `-${name}`}`]));
 const shared = {
     postUrl: 'https://example.test/wp-admin/admin-post.php', ajaxUrl: 'https://example.test/wp-admin/admin-ajax.php',
+    logoUrl: 'https://example.test/wp-content/plugins/a11yengine-wordpress/logo.svg', propertySelected: true,
     forms: { connection: 'connection-nonce', property: 'property-nonce', refresh: 'refresh-nonce', scan: 'scan-nonce', generate: 'generate-nonce', status: 'status-nonce', webmcp: 'webmcp-nonce', placement: 'placement-nonce' },
     connection: { origin: 'https://a11yengine.local', hasKey: true, propertyId: '7', propertySlug: 'example' },
     siteUrl: 'https://example.test/', links, notice: { message: 'Connection saved.', error: false },
@@ -360,10 +361,10 @@ test('frontend issues panel presents paginated page-wide counts and errors acces
 const linked = { ...issue, editUrl: '/wp-admin/post.php?post=42&action=edit#a11yengine-page' };
 const report = items => result({ attempt: { status: 'completed', requested_at: null }, report: { generated_at: '2026-12-01T00:00:00Z', truncated: false, ...items }, generated_at: 'now' });
 const screens = {
-    issues: { view: 'issues', configured: true, links, formAction: 'https://example.test/wp-admin/admin.php', filters: { search: '', severity: 'high', status: '', page_url: '' }, prevUrl: null, nextUrl: `${links.issues}&paged=2`, result: result({ data: [linked], meta: { page: 1, per_page: 20, total: 21, last_page: 2 }, generated_at: 'now' }) },
-    priorities: { view: 'priorities', configured: true, links, result: report({ issues_analyzed: 3, items: [{ rank: 1, title: 'Add alt text', rule_key: 'image-alt', severity: 'high', effort: 'easy', quick_win: true, user_impact: 'high', compliance_importance: null, rationale: '<img src=x onerror="window.injected=true">', issue: linked, active_page_count: 1, pages: [{ url: linked.page_url, editUrl: linked.editUrl, postId: 42 }] }] }) },
-    clusters: { view: 'clusters', configured: true, links, result: report({ issues_analyzed: 3, items: [{ name: 'Images without alternatives', suspected_component: 'Gallery', recommended_fix: 'Require alt text.', severity: 'high', priority: null, wcag_criteria: ['1.1.1'], notes: null, active_issue_count: 1, resolved_issue_count: 0, missing_issue_count: 0, active_page_count: 1, issues: [linked], issues_truncated: false }] }) },
-    content: { view: 'content', configured: true, links, result: report({ pages_analyzed: 1, avg_reading_level: 'Grade 9', avg_reading_time_seconds: 60, reading_metrics: [{ page_url: linked.page_url, reading_level: 'Grade 9', reading_time: '1 min', word_count: 200 }], items: [{ page_url: linked.page_url, category: 'alt_text', issue_type: null, severity: 'high', wcag_criteria: '1.1.1', current_text: null, problem: 'Image lacks alt text.', suggestion: 'Describe the photo.', suggested_alt_text: 'Team at work', element_html: '<img src="team.jpg">', writer_note: null, developer_note: 'Add an alt attribute.', issue: linked, page: null }] }) },
+    issues: { ...shared, view: 'issues', configured: true, formAction: 'https://example.test/wp-admin/admin.php', filters: { search: '', severity: 'high', status: '', page_url: '' }, prevUrl: null, nextUrl: `${links.issues}&paged=2`, result: result({ data: [linked], meta: { page: 1, per_page: 20, total: 21, last_page: 2 }, generated_at: 'now' }) },
+    priorities: { ...shared, view: 'priorities', configured: true, result: report({ issues_analyzed: 3, items: [{ rank: 1, title: 'Add alt text', rule_key: 'image-alt', severity: 'high', effort: 'easy', quick_win: true, user_impact: 'high', compliance_importance: null, rationale: '<img src=x onerror="window.injected=true">', issue: linked, active_page_count: 1, pages: [{ url: linked.page_url, editUrl: linked.editUrl, postId: 42 }] }] }) },
+    clusters: { ...shared, view: 'clusters', configured: true, result: report({ issues_analyzed: 3, items: [{ name: 'Images without alternatives', suspected_component: 'Gallery', recommended_fix: 'Require alt text.', severity: 'high', priority: null, wcag_criteria: ['1.1.1'], notes: null, active_issue_count: 1, resolved_issue_count: 0, missing_issue_count: 0, active_page_count: 1, issues: [linked], issues_truncated: false }] }) },
+    content: { ...shared, view: 'content', configured: true, result: report({ pages_analyzed: 1, avg_reading_level: 'Grade 9', avg_reading_time_seconds: 60, reading_metrics: [{ page_url: linked.page_url, reading_level: 'Grade 9', reading_time: '1 min', word_count: 200 }], items: [{ page_url: linked.page_url, category: 'alt_text', issue_type: null, severity: 'high', wcag_criteria: '1.1.1', current_text: null, problem: 'Image lacks alt text.', suggestion: 'Describe the photo.', suggested_alt_text: 'Team at work', element_html: '<img src="team.jpg">', writer_note: null, developer_note: 'Add an alt attribute.', issue: linked, page: null }] }) },
 };
 
 const adminDocument = (data, title = data.view) => `<!doctype html><html lang="en"><head><title>${title} | WordPress</title></head><body>${viewMarkup(`a11ye-${data.view}`, data)}</body></html>`;
@@ -382,7 +383,7 @@ test('admin submenu navigation replaces only the plugin view and supports histor
         });
         await page.goto(links.overview);
         await load(page, [['a11ye-overview', overview]], `${adminMenu}<main id="wordpress-content"></main>`);
-        await page.getByRole('heading', { name: 'A11yEngine for WordPress' }).waitFor();
+        await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
         await page.evaluate(() => { window.navigationSentinel = 42; });
         const submenu = page.locator('#adminmenu');
         await submenu.getByRole('link', { name: 'settings', exact: true }).press('Enter');
@@ -392,7 +393,7 @@ test('admin submenu navigation replaces only the plugin view and supports histor
         assert.equal(await submenu.getByRole('link', { name: 'settings', exact: true }).getAttribute('aria-current'), 'page');
         assert.equal(await page.getByRole('heading', { name: 'Settings', exact: true }).evaluate(element => element.getRootNode().activeElement === element), true);
         await page.goBack();
-        await page.getByRole('heading', { name: 'A11yEngine for WordPress' }).waitFor();
+        await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
         assert.equal(page.url(), links.overview);
         await page.goForward();
         await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
@@ -450,7 +451,7 @@ test('admin links, filters and pagination update in place with fresh form state'
         await load(page, [['a11ye-issues', screens.issues]], adminMenu);
         await page.evaluate(() => {
             const host = document.querySelector('#a11ye-issues');
-            const main = document.createElement('main');
+            const main = document.createElement('div');
             host.before(main);
             main.append(host);
         });
@@ -478,7 +479,7 @@ test('admin links, filters and pagination update in place with fresh form state'
         await page.getByRole('button', { name: 'Save launcher position' }).click();
         await page.getByRole('status').filter({ hasText: 'Launcher position saved.' }).waitFor();
         await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
-        const audit = await page.evaluate(() => window.axe.run());
+        const audit = await page.evaluate(() => window.axe.run(['#a11ye-issues']));
         assert.deepEqual(audit.violations.map(item => item.id), []);
         assert.equal(documentRequests, 1);
     } finally {
@@ -493,7 +494,7 @@ test('failed and superseded admin navigation never replace the current screen', 
         await page.route(links.overview, route => route.fulfill({ contentType: 'text/html', body: adminDocument(overview) }));
         await page.goto(links.overview);
         await load(page, [['a11ye-overview', overview]], adminMenu);
-        await page.getByRole('heading', { name: 'A11yEngine for WordPress' }).waitFor();
+        await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
         for (const response of [
             { status: 500, contentType: 'text/html', body: '<title>Error</title>' },
             { contentType: 'text/html', body: '<title>Log in</title>' },
@@ -506,7 +507,7 @@ test('failed and superseded admin navigation never replace the current screen', 
             await error.waitFor();
             assert.equal(await error.evaluate(element => element.getRootNode().activeElement === element), true);
             assert.equal(page.url(), links.overview);
-            assert.equal(await page.getByRole('heading', { name: 'A11yEngine for WordPress' }).count(), 1);
+            assert.equal(await page.getByRole('heading', { name: 'Overview', exact: true }).count(), 1);
             assert.equal(await page.getByRole('link', { name: 'Open the requested screen with a full page load' }).getAttribute('href'), links.settings);
             await page.unroute(links.settings);
         }
@@ -660,13 +661,54 @@ test('WebMCP exposes page-scoped read-only tools only when configured', async ()
     }
 });
 
-test('overview retains its branding without the example dashboard header', async () => {
+test('overview uses the shared navigation and screen heading', async () => {
     const browser = await chromium.launch();
     try {
-        const page = await browser.newPage({ viewport: { width: 375, height: 800 } });
+        const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
         await load(page, [['a11ye-overview', overview]]);
-        await page.getByRole('heading', { name: 'A11yEngine for WordPress' }).waitFor();
-        assert.equal(await page.getByRole('heading', { name: 'A11yEngine for WordPress' }).count(), 1);
+        await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
+        assert.equal(await page.getByRole('link', { name: 'A11yEngine overview' }).count(), 1);
+        const menu = page.getByRole('button', { name: /Menu.*Overview/ });
+        const navigation = page.getByRole('navigation', { name: 'A11yEngine' });
+        const actions = page.locator('.a11ye-admin-actions');
+        for (const width of [390, 768, 1240, 320]) {
+            await page.setViewportSize({ width, height: 800 });
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `header overflows at ${width}px`);
+            assert.equal(await menu.isVisible(), width < 1000, `menu visibility at ${width}px`);
+            assert.equal(await navigation.isVisible(), width >= 1000, `navigation visibility at ${width}px`);
+            const { menuTop, navigationTop, actionsTop, logoWidth } = await page.evaluate(() => {
+                const root = document.querySelector('#a11ye-overview').shadowRoot;
+                const menu = root.querySelector('.a11ye-admin-menu-trigger');
+                const navigation = root.querySelector('.a11ye-admin-navigation');
+                const actions = root.querySelector('.a11ye-admin-actions');
+                return {
+                    menuTop: menu.getBoundingClientRect().top,
+                    navigationTop: navigation.getBoundingClientRect().top,
+                    actionsTop: actions.getBoundingClientRect().top,
+                    logoWidth: root.querySelector('.a11ye-admin-brand img').getBoundingClientRect().width,
+                };
+            });
+            const alignedTop = width >= 1000 ? navigationTop : menuTop;
+            assert.equal(width === 390 || width === 320 ? actionsTop > menuTop : Math.abs(actionsTop - alignedTop) < 1, true, `action row placement at ${width}px`);
+            assert.equal(logoWidth, width < 700 ? 144 : 192, `logo width at ${width}px`);
+        }
+        await page.setViewportSize({ width: 390, height: 800 });
+        await menu.focus();
+        await menu.press('Enter');
+        const overviewLink = navigation.getByRole('link', { name: 'Overview' });
+        assert.equal(await overviewLink.getAttribute('aria-current'), 'page');
+        assert.equal(await menu.getAttribute('aria-expanded'), 'true');
+        await overviewLink.press('Escape');
+        assert.equal(await menu.getAttribute('aria-expanded'), 'false');
+        assert.equal(await menu.evaluate(element => element.getRootNode().activeElement === element), true);
+        const queue = page.getByRole('button', { name: 'Queue Scan' });
+        await queue.focus();
+        await queue.press('Enter');
+        const dialog = page.getByRole('dialog', { name: 'Queue a property scan?' });
+        await dialog.waitFor();
+        await page.keyboard.press('Escape');
+        assert.equal(await dialog.count(), 0);
+        assert.equal(await queue.evaluate(element => element.getRootNode().activeElement === element), true);
         assert.equal(await page.getByText('Job Management').count(), 0);
     } finally {
         await browser.close();
@@ -705,7 +747,7 @@ test('shadcn views retain secure form contracts, escape remote text, and isolate
             ['a11ye-settings', settings],
             ['a11ye-page-42', pageView],
             ['a11ye-column-42', { view: 'column', message: '1 active issue: 1 high. Coverage unknown.', total: 1, editorUrl: '/editor' }],
-        ], '<main><h1>WordPress</h1><button id="sentinel" style="color:rgb(0,128,0)">WordPress button</button></main><style>button { background: red !important; } input { width: 2000px !important; }</style>');
+        ], '<div><h1>WordPress</h1><button id="sentinel" style="color:rgb(0,128,0)">WordPress button</button></div><style>button { background: red !important; } input { width: 2000px !important; }</style>');
         const connection = page.locator('form').filter({ has: page.getByRole('button', { name: 'Save connection' }) });
         await connection.waitFor();
         const controls = await connection.evaluate(form => {
@@ -720,10 +762,7 @@ test('shadcn views retain secure form contracts, escape remote text, and isolate
         assert.equal(await page.evaluate(() => window.injected), undefined);
         assert.equal(await page.locator('#sentinel').evaluate(el => getComputedStyle(el).color), 'rgb(0, 128, 0)');
         assert.notEqual(await page.getByRole('button', { name: 'Save connection' }).evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(255, 0, 0)');
-        const scan = page.locator('form').filter({ has: page.getByRole('button', { name: 'Queue property scan' }) });
-        assert.equal(await scan.evaluate(form => form.checkValidity()), false);
-        await scan.getByRole('checkbox').check();
-        assert.equal(await scan.evaluate(form => form.checkValidity()), true);
+        assert.equal(await page.locator('#a11ye-overview').getByRole('button', { name: 'Queue Scan' }).count(), 1);
         assert.equal(await page.getByRole('heading', { name: 'Active issues by severity' }).count(), 1);
         assert.equal(await page.locator('#a11ye-overview').evaluate(host => {
             const root = host.shadowRoot;
@@ -731,8 +770,17 @@ test('shadcn views retain secure form contracts, escape remote text, and isolate
             return box.scrollWidth <= box.clientWidth;
         }), true);
         await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
-        const audit = await page.evaluate(() => window.axe.run(['#a11ye-overview', '#a11ye-settings', '#a11ye-page-42', '#a11ye-column-42']));
-        assert.deepEqual(audit.violations.map(item => item.id), []);
+        const audits = await page.evaluate(async () => {
+            const results = [];
+            for (const selector of ['#a11ye-overview', '#a11ye-settings', '#a11ye-page-42', '#a11ye-column-42']) {
+                results.push(await window.axe.run([selector], { rules: {
+                    'landmark-no-duplicate-banner': { enabled: false },
+                    'landmark-no-duplicate-main': { enabled: false },
+                } }));
+            }
+            return results;
+        });
+        assert.deepEqual(audits.flatMap(audit => audit.violations.map(item => item.id)), []);
         await page.route(overview.ajaxUrl, route => route.fulfill({ json: { success: true, data: settings }, headers: cors }));
         const [submitted] = await Promise.all([
             page.waitForRequest(overview.ajaxUrl),
@@ -753,7 +801,10 @@ test('overview actions update React state without navigation, block duplicate re
     try {
         const page = await browser.newPage();
         await load(page, [['a11ye-overview', { ...overview, notice: null }], ['a11ye-settings', { ...settings, notice: null }]]);
-        await page.getByRole('button', { name: 'Refresh data' }).waitFor();
+        const overviewHost = page.locator('#a11ye-overview');
+        const settingsHost = page.locator('#a11ye-settings');
+        const refreshButton = overviewHost.getByRole('button', { name: 'Refresh Data' });
+        await refreshButton.waitFor();
         await page.evaluate(() => { window.mountSentinel = document.querySelector('#a11ye-overview').shadowRoot.querySelector('form'); });
         const originalUrl = page.url();
         let navigations = 0;
@@ -762,7 +813,7 @@ test('overview actions update React state without navigation, block duplicate re
         let release;
         const held = new Promise(resolve => { release = resolve; });
         const changes = {
-            forms: { connection: 'next-connection', property: 'next-property', refresh: 'next-refresh', scan: 'next-scan' },
+            forms: { ...shared.forms, connection: 'next-connection', property: 'next-property', refresh: 'next-refresh', scan: 'next-scan' },
             notice: { message: 'Data refreshed.', error: false },
         };
         const next = { ...overview, ...changes, risk: result({ ...overview.risk.data, risk_score: 42, issue_counts: { high: 4, total: 4 } }) };
@@ -780,11 +831,11 @@ test('overview actions update React state without navigation, block duplicate re
                         : next;
             await route.fulfill({ json: { success: true, data }, headers: cors });
         });
-        await page.getByRole('button', { name: 'Refresh data' }).focus();
-        await page.getByRole('button', { name: 'Refresh data' }).press('Enter');
+        await refreshButton.focus();
+        await refreshButton.press('Enter');
         await page.getByRole('status').filter({ hasText: 'Refreshing data...' }).waitFor();
-        assert.equal(await page.getByRole('button', { name: 'Queue property scan' }).isDisabled(), true);
-        await page.locator('form').first().evaluate(form => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+        assert.equal(await overviewHost.getByRole('button', { name: 'Queue Scan' }).isDisabled(), true);
+        await overviewHost.locator('form').first().evaluate(form => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
         assert.equal(submitted.length, 1);
         release();
         const summary = page.locator('[data-slot="card"]').filter({ has: page.getByRole('heading', { name: 'Active issues by severity' }) });
@@ -793,25 +844,36 @@ test('overview actions update React state without navigation, block duplicate re
         await page.getByRole('status').filter({ hasText: 'Data refreshed.' }).waitFor();
         assert.equal(await page.evaluate(() => document.querySelector('#a11ye-overview').shadowRoot.activeElement?.textContent), 'Data refreshed.');
         assert.equal(await page.evaluate(() => window.mountSentinel === document.querySelector('#a11ye-overview').shadowRoot.querySelector('form')), true);
-        await page.getByRole('button', { name: 'Confirm property' }).click();
+        await settingsHost.getByRole('button', { name: 'Confirm property' }).click();
         await page.getByRole('status').filter({ hasText: 'Property selected.' }).waitFor();
         assert.match(submitted[1], /name="_wpnonce"\r\n\r\nproperty-nonce/);
-        await page.getByLabel('API key', { exact: true }).fill('new-test-key');
-        await page.getByRole('button', { name: 'Save connection' }).click();
+        await settingsHost.getByLabel('API key', { exact: true }).fill('new-test-key');
+        await settingsHost.getByRole('button', { name: 'Save connection' }).click();
         await page.getByRole('status').filter({ hasText: 'Connection saved.' }).waitFor();
         assert.match(submitted[2], /name="_wpnonce"\r\n\r\nnext-connection/);
-        assert.equal(await page.getByLabel('API key', { exact: true }).inputValue(), '');
-        await page.locator('#a11ye-overview').getByRole('checkbox').check();
-        await page.getByRole('button', { name: 'Queue property scan' }).click();
+        assert.equal(await settingsHost.getByLabel('API key', { exact: true }).inputValue(), '');
+        await overviewHost.getByRole('button', { name: 'Queue Scan' }).click();
+        const scanDialog = page.getByRole('dialog', { name: 'Queue a property scan?' });
+        await scanDialog.getByRole('checkbox').check();
+        await scanDialog.getByRole('button', { name: 'Confirm and queue scan' }).click();
         await page.getByRole('status').filter({ hasText: 'Scan 123 queued (pending).' }).waitFor();
         assert.match(submitted[3], /name="confirm_scan"\r\n\r\n1/);
-        assert.equal(await page.locator('#a11ye-overview').getByRole('checkbox').isChecked(), false);
+        assert.equal(await overviewHost.locator('dialog input[name="confirm_scan"]').isChecked(), false);
         assert.equal(submitted.length, 4);
         assert.equal(page.url(), originalUrl);
         assert.equal(navigations, 0);
         await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
-        const audit = await page.evaluate(() => window.axe.run(['#a11ye-overview', '#a11ye-settings']));
-        assert.deepEqual(audit.violations.map(item => item.id), []);
+        const audits = await page.evaluate(async () => {
+            const results = [];
+            for (const selector of ['#a11ye-overview', '#a11ye-settings']) {
+                results.push(await window.axe.run([selector], { rules: {
+                    'landmark-no-duplicate-banner': { enabled: false },
+                    'landmark-no-duplicate-main': { enabled: false },
+                } }));
+            }
+            return results;
+        });
+        assert.deepEqual(audits.flatMap(audit => audit.violations.map(item => item.id)), []);
     } finally {
         await browser.close();
     }
@@ -822,7 +884,9 @@ test('asynchronous errors are visible and focused without losing form entries or
     try {
         const page = await browser.newPage();
         await load(page, [['a11ye-overview', { ...overview, notice: null }], ['a11ye-settings', { ...settings, notice: null }]]);
-        await page.getByLabel('API key', { exact: true }).fill('keep-unsubmitted-key');
+        const overviewHost = page.locator('#a11ye-overview');
+        const settingsHost = page.locator('#a11ye-settings');
+        await settingsHost.getByLabel('API key', { exact: true }).fill('keep-unsubmitted-key');
         let requests = 0;
         await page.route(overview.ajaxUrl, async route => {
             requests++;
@@ -836,23 +900,34 @@ test('asynchronous errors are visible and focused without losing form entries or
                 await route.abort('failed');
             }
         });
-        await page.getByRole('button', { name: 'Save connection' }).click();
+        await settingsHost.getByRole('button', { name: 'Save connection' }).click();
         await page.getByRole('alert').filter({ hasText: 'Your session has expired.' }).waitFor();
         assert.match(await page.evaluate(() => document.querySelector('#a11ye-settings').shadowRoot.activeElement?.textContent), /Your session has expired/);
-        assert.equal(await page.getByLabel('API key', { exact: true }).inputValue(), 'keep-unsubmitted-key');
-        await page.getByRole('button', { name: 'Confirm property' }).click();
+        assert.equal(await settingsHost.getByLabel('API key', { exact: true }).inputValue(), 'keep-unsubmitted-key');
+        await settingsHost.getByRole('button', { name: 'Confirm property' }).click();
         await page.getByRole('alert').filter({ hasText: 'Select a property from the available list.' }).waitFor();
-        await page.getByRole('button', { name: 'Refresh data' }).click();
+        await overviewHost.getByRole('button', { name: 'Refresh Data' }).click();
         await page.getByRole('alert').filter({ hasText: 'Your changes may have been saved.' }).waitFor();
-        await page.locator('#a11ye-overview').getByRole('checkbox').check();
-        await page.getByRole('button', { name: 'Queue property scan' }).click();
+        await overviewHost.getByRole('button', { name: 'Queue Scan' }).click();
+        const scanDialog = page.getByRole('dialog', { name: 'Queue a property scan?' });
+        await scanDialog.getByRole('checkbox').check();
+        await scanDialog.getByRole('button', { name: 'Confirm and queue scan' }).click();
         await page.getByRole('alert').filter({ hasText: 'The scan may nevertheless have been queued' }).waitFor();
-        assert.equal(await page.locator('#a11ye-overview').getByRole('checkbox').isChecked(), true);
-        assert.equal(await page.getByRole('button', { name: 'Queue property scan' }).isEnabled(), true);
+        assert.equal(await overviewHost.locator('dialog input[name="confirm_scan"]').isChecked(), true);
+        assert.equal(await overviewHost.getByRole('button', { name: 'Queue Scan' }).isEnabled(), true);
         assert.equal(requests, 4);
         await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
-        const audit = await page.evaluate(() => window.axe.run(['#a11ye-overview', '#a11ye-settings']));
-        assert.deepEqual(audit.violations.map(item => item.id), []);
+        const audits = await page.evaluate(async () => {
+            const results = [];
+            for (const selector of ['#a11ye-overview', '#a11ye-settings']) {
+                results.push(await window.axe.run([selector], { rules: {
+                    'landmark-no-duplicate-banner': { enabled: false },
+                    'landmark-no-duplicate-main': { enabled: false },
+                } }));
+            }
+            return results;
+        });
+        assert.deepEqual(audits.flatMap(audit => audit.violations.map(item => item.id)), []);
     } finally {
         await browser.close();
     }

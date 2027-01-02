@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { ActionForm, FormStatus, useAdminForms } from '@/components/admin-forms';
+import { ActionForm, type AdminForms } from '@/components/admin-forms';
 import { Message, NotConfigured, ResultStatus, ScreenHeader, Section, formatDate, label } from '@/components/view-parts';
-import type { ScanItem, ScanReportStatus, ScansData } from '@/types';
+import type { AdminScreenData, ScanItem, ScanReportStatus, ScansData } from '@/types';
 
 const POLL_MS = 15000;
 const generating = (report: ScanReportStatus) => report.attempt?.status === 'pending' || report.attempt?.status === 'processing';
@@ -15,9 +15,8 @@ function scanStatus(scan: ScanItem) {
     return label(scan.status);
 }
 
-export function Scans({ data: initialData }: { data: ScansData }) {
-    const forms = useAdminForms(initialData);
-    const { data, setData, pending } = forms;
+export function Scans({ data, forms }: { data: ScansData; forms: AdminForms<AdminScreenData> }) {
+    const { pending } = forms;
     const [paused, setPaused] = useState(false);
     const [pollError, setPollError] = useState('');
     const scans = data.scans?.data?.data ?? [];
@@ -42,7 +41,7 @@ export function Scans({ data: initialData }: { data: ScansData }) {
                     if (!response.ok || !result?.success || next?.view !== 'scans') throw new Error('Unexpected response.');
                     const failure = next.scans?.error || next.scans?.staleError;
                     if (failure) throw new Error(failure);
-                    setData(current => ({ ...current, scans: next.scans, reports: next.reports }));
+                    forms.setData(current => current.view === 'scans' ? { ...current, scans: next.scans, reports: next.reports } : current);
                 } catch (error) {
                     if (!controller.signal.aborted) setPollError(error instanceof Error ? error.message : 'Unexpected response.');
                     return;
@@ -54,12 +53,11 @@ export function Scans({ data: initialData }: { data: ScansData }) {
             controller.abort();
             window.clearTimeout(timer);
         };
-    }, [working, paused, pending, pollError, statusNonce, data.ajaxUrl, setData]);
+    }, [working, paused, pending, pollError, statusNonce, data.ajaxUrl, forms.setData]);
 
     const selected = data.connection.propertyId && data.connection.propertySlug;
     return <div className="a11ye-content mx-auto max-w-6xl space-y-6 py-6">
         <ScreenHeader title="Scans">Run scans and AI analyses, and follow their progress. Queued work is not complete until it is shown as completed.</ScreenHeader>
-        <FormStatus forms={forms} />
         {!selected ? <NotConfigured settingsUrl={data.links.settings} /> : <>
             <div className="space-y-3">
                 <p role="status" className="text-sm">{working ? `In progress: ${activeScans} ${activeScans === 1 ? 'scan' : 'scans'}, ${activeReports} ${activeReports === 1 ? 'analysis' : 'analyses'}.` : 'No scans or analyses are in progress.'}</p>
@@ -67,8 +65,7 @@ export function Scans({ data: initialData }: { data: ScansData }) {
                 {pollError && <Message error>Automatic updates stopped: {pollError} Reload the page to check again.</Message>}
             </div>
             <Section title="Property scan">
-                <ActionForm forms={forms} action="scan"><label className="flex items-start gap-3"><input className="mt-1 size-5 shrink-0" type="checkbox" name="confirm_scan" value="1" required /><span>I understand this queues a scan of the entire property using its default configuration.</span></label><Button type="submit" className="min-h-11">Queue property scan</Button></ActionForm>
-                <ActionForm forms={forms} action="refresh"><Button type="submit" variant="outline" className="min-h-11">Refresh cached data</Button></ActionForm>
+                <p className="text-sm">Property scans use the selected property's default configuration. Queue a scan from the shared header.</p>
             </Section>
             <Section title="Recent scans">
                 {data.scans && <ResultStatus result={data.scans} />}

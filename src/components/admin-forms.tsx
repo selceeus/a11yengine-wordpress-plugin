@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import type { FormAction, FormViewData } from '@/types';
+import type { AdminFormData, FormAction } from '@/types';
 
 const actionLabels: Record<FormAction, string> = {
     connection: 'Saving connection',
@@ -16,7 +16,7 @@ const uncertain: Partial<Record<FormAction, string>> = {
     generate: 'The analysis may nevertheless have been queued; reload the page to check before trying again.',
 };
 
-export function useAdminForms<T extends FormViewData>(initialData: T) {
+export function useAdminForms<T extends AdminFormData>(initialData: T) {
     const [data, setData] = useState(initialData);
     const [pending, setPending] = useState<FormAction | null>(null);
     const inFlight = useRef(false);
@@ -82,24 +82,32 @@ export function useAdminForms<T extends FormViewData>(initialData: T) {
     return { data, setData, pending, noticeRef, submit };
 }
 
-type Forms = ReturnType<typeof useAdminForms<FormViewData>>;
+export type AdminForms<T extends AdminFormData = AdminFormData> = ReturnType<typeof useAdminForms<T>>;
 
-export function FormStatus({ forms }: { forms: Pick<Forms, 'data' | 'pending' | 'noticeRef'> }) {
+export function FormStatus({ forms }: { forms: Pick<AdminForms, 'data' | 'pending' | 'noticeRef'> }) {
     const { data, pending, noticeRef } = forms;
     return <>
         <div role="status" aria-atomic="true">{pending ? `${actionLabels[pending]}...` : ''}</div>
-        <div ref={noticeRef} tabIndex={-1} role={data.notice?.error ? 'alert' : 'status'} aria-atomic="true" className={data.notice ? `border p-4 text-sm ${data.notice.error ? 'border-destructive text-destructive' : ''}` : undefined}>
+        <div ref={noticeRef} tabIndex={-1} data-admin-action-notice role={data.notice?.error ? 'alert' : 'status'} aria-atomic="true" className={data.notice ? `border p-4 text-sm ${data.notice.error ? 'border-destructive text-destructive' : ''}` : undefined}>
             {data.notice?.message}
         </div>
     </>;
 }
 
-export function ActionForm({ action, children, forms }: { action: FormAction; children: ReactNode; forms: Pick<Forms, 'data' | 'pending' | 'submit'> }) {
+export function ActionForm<Action extends FormAction>({ action, children, forms, beforeSubmit }: {
+    action: Action;
+    children: ReactNode;
+    forms: Pick<AdminForms, 'data' | 'pending' | 'submit'>;
+    beforeSubmit?: () => void;
+}) {
     const { data, pending, submit } = forms;
-    return <form method="post" action={data.postUrl} onSubmit={event => submit(event, action)} aria-busy={pending === action} className="space-y-4">
+    const nonce = data.forms[action];
+    if (!nonce) throw new Error(`Missing the form nonce for "${action}".`);
+    return <form method="post" action={data.postUrl} onSubmit={event => { beforeSubmit?.(); void submit(event, action); }} aria-busy={pending === action} className="space-y-4">
         <input type="hidden" name="action" value={`a11yengine_${action}`} />
-        <input type="hidden" name="_wpnonce" value={data.forms[action]} />
+        <input type="hidden" name="_wpnonce" value={nonce} />
         <input type="hidden" name="screen" value={data.view} />
+        {Object.entries(data.formQuery ?? {}).map(([name, value]) => <input key={name} type="hidden" name={name} value={value} />)}
         <fieldset disabled={pending !== null} className="space-y-4">{children}</fieldset>
     </form>;
 }

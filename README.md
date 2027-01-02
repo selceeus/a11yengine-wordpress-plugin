@@ -47,14 +47,16 @@ The integration requires an a11yengine deployment that provides the `issue-list`
 
 The **a11yengine** menu contains:
 
+Every admin screen has a shared header with navigation, **Refresh Data** for the current screen, and **Queue Scan**. Queueing a property scan requires confirming the whole-property scan in a dialog.
+
 | Screen | Contents |
 |---|---|
-| Overview | Scan status, active issue counts by severity, the next fixes, the largest issue clusters, content tasks, **Refresh data** and **Queue property scan**. |
+| Overview | Scan status, active issue counts by severity, the next fixes, the largest issue clusters and content tasks. |
 | Issues | All active issues for the property, 20 per page, with search, severity and status filters. |
 | Issue Clusters | The latest AI cluster report: suspected shared component, recommended fix and linked issues. |
 | Risk Priorities | The latest AI risk advisory in ranked order, with effort, impact and affected pages. Numeric risk scores are not displayed. |
 | Content Audit | The latest AI content audit by category, with suggested text to copy and reading metrics. |
-| Scans | The 20 most recent scans, **Queue property scan**, and **Generate** or **Regenerate** for each AI analysis. |
+| Scans | The 20 most recent scans, and **Generate** or **Regenerate** for each AI analysis. |
 | Settings | Connection, property selection and diagnostics. |
 
 Issues, reports and scans link to the matching a11yengine screen. The issue list shows whether the latest page rescan still detected each issue, and the editor panel summarizes that above its table.
@@ -101,7 +103,7 @@ The feature requires a secure browser context and a browser with the experimenta
 
 Read responses are cached for five minutes. If a refresh fails, available cached data (retained for up to one day) is explicitly labeled stale with the error. A 429 pauses requests according to `Retry-After`, or for 60 seconds when no usable header is supplied. Cache identity includes the site, deployment, key and property. The **Refresh data** button requests fresh data.
 
-**Queue property scan** requires explicit confirmation and queues the whole property using its default configuration. A pending response is not a completed scan; follow it on the Scans screen. Ambiguous failures may still have queued a scan, so check the Scans screen before retrying. Rapid duplicate property-scan requests are blocked for 30 seconds; the app also reports an already queued or running scan instead of starting another.
+**Queue Scan** requires explicit confirmation and queues the whole property using its default configuration. It is available from the shared header on every admin screen when a property is selected. A pending response is not a completed scan; follow it on the Scans screen. Ambiguous failures may still have queued a scan, so check the Scans screen before retrying. Rapid duplicate property-scan requests are blocked for 30 seconds; the app also reports an already queued or running scan instead of starting another. **Refresh Data** invalidates shared cached reads and returns fresh data for the screen currently open, retaining issue filters and pagination.
 
 ## Tests
 
@@ -109,7 +111,7 @@ From the plugin directory, run `php tests/run.php` and `php tests/update-checker
 
 ## UI development
 
-The admin screens, page-editor panel, page-list column and finding preview use bundled React and shadcn components. Each view renders in an open shadow root so Tailwind and the plugin's design tokens do not restyle WordPress admin or the site's theme. The neutral palette and square corners match the Laravel application. The preview is non-modal and can be collapsed; it automatically collapses when focus returns to the underlying page.
+The admin screens, page-editor panel, page-list column and finding preview use bundled React and shadcn components. Each view renders in an open shadow root so Tailwind and the plugin's design tokens do not restyle WordPress admin or the site's theme. Admin screens use the A11yEngine palette, while the editor, page-list and finding-preview views retain their existing visual design. The preview is non-modal and can be collapsed; it automatically collapses when focus returns to the underlying page.
 
 Use `css/admin.css` for plugin-specific WordPress admin styling outside the React shadow roots, such as the A11yEngine menu icon. It loads on admin screens for users with `manage_options`, since the plugin menu appears throughout admin. Keep selectors scoped to A11yEngine elements. This file is loaded directly and versioned by its modification time: save it and refresh the admin page; no rebuild is needed. `css/preview.css` handles frontend finding highlights, while `src/style.css` styles the React views and requires `npm run build`.
 

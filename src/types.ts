@@ -23,16 +23,25 @@ export type UrlMismatch = { propertyUrl: string; siteUrl: string } | null;
 export type Links = Record<'overview' | 'issues' | 'clusters' | 'priorities' | 'content' | 'scans' | 'settings', string>;
 
 export type FormAction = 'connection' | 'property' | 'refresh' | 'scan' | 'generate' | 'webmcp' | 'placement';
-export type FormViewData = {
-    view: 'overview' | 'settings' | 'scans';
+export type AdminView = keyof Links;
+export type FormNotice = { message: string; error: boolean };
+export type AdminFormData = {
+    view: AdminView;
     postUrl: string;
     ajaxUrl: string;
+    logoUrl: string;
+    forms: Partial<Record<FormAction | 'status', string>>;
+    notice: FormNotice | null;
+    propertySelected: boolean;
+    links: Links;
+    formQuery?: Record<string, string>;
+};
+export type FormViewData = AdminFormData & {
+    view: 'overview' | 'settings' | 'scans';
     forms: Record<FormAction | 'status', string>;
     connection: { origin: string; hasKey: boolean; propertyId: string; propertySlug: string };
     siteUrl: string;
-    links: Links;
     appUrl?: string | null;
-    notice: { message: string; error: boolean } | null;
 };
 export type ScanItem = {
     id: number;
@@ -79,7 +88,7 @@ export type SettingsData = FormViewData & {
     diagnostics?: { checks: { label: string; ok: boolean; detail: string }[]; unmatched: string[] };
 };
 
-export type IssuesData = {
+export type IssuesData = AdminFormData & {
     view: 'issues';
     configured: boolean;
     links: Links;
@@ -95,7 +104,7 @@ export type ReportData<T> = ReadResult<{
     report: (T & { generated_at: string | null; truncated: boolean; appUrl?: string | null }) | null;
     generated_at: string;
 }>;
-type ReportScreen<View extends string, T> = {
+type ReportScreen<View extends Exclude<AdminView, 'overview' | 'issues' | 'scans' | 'settings'>, T> = AdminFormData & {
     view: View;
     configured: boolean;
     links: Links;
@@ -219,4 +228,5 @@ export type PreviewData = {
 };
 /** Present only for users who may change issue statuses. */
 export type StatusAction = { ajaxUrl: string; nonce: string };
-export type Payload = (OverviewData | SettingsData | ScansData | IssuesData | ClustersData | PrioritiesData | ContentData | PageData | ColumnData | PreviewData | FrontendIssuesData | FrontendLauncherData) & { statusAction?: StatusAction };
+export type AdminScreenData = OverviewData | SettingsData | ScansData | IssuesData | ClustersData | PrioritiesData | ContentData;
+export type Payload = (AdminScreenData | PageData | ColumnData | PreviewData | FrontendIssuesData | FrontendLauncherData) & { statusAction?: StatusAction };

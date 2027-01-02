@@ -2,16 +2,14 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
-import { ActionForm, FormStatus, useAdminForms } from '@/components/admin-forms';
+import { ActionForm, type AdminForms } from '@/components/admin-forms';
 import { ResultStatus, ScreenHeader, Section } from '@/components/view-parts';
-import type { SettingsData } from '@/types';
+import type { AdminScreenData, SettingsData } from '@/types';
 
-export function Settings({ data: initialData }: { data: SettingsData }) {
-    const forms = useAdminForms(initialData);
-    const { connection, properties, siteUrl, links } = forms.data;
+export function Settings({ data, forms }: { data: SettingsData; forms: AdminForms<AdminScreenData> }) {
+    const { connection, properties, siteUrl, links } = data;
     return <div className="a11ye-content mx-auto max-w-6xl space-y-6 py-6">
         <ScreenHeader title="Settings">Connect this site to a11yengine and choose the matching property.</ScreenHeader>
-        <FormStatus forms={forms} />
         <Section title="Connection" description="The API key is stored on the WordPress server and grants agency-wide access. Use a key with the wordpress scope.">
             <ActionForm forms={forms} action="connection">
                 <div className="space-y-2"><Label htmlFor="a11ye-origin">a11yengine origin</Label><Input className="h-11" type="url" required id="a11ye-origin" name="origin" defaultValue={connection.origin} placeholder="https://a11yengine.example" aria-describedby="a11ye-origin-help" /><p id="a11ye-origin-help" className="text-sm text-muted-foreground">Use a public HTTPS origin. Local .local origins require local development configuration.</p></div>
@@ -21,10 +19,10 @@ export function Settings({ data: initialData }: { data: SettingsData }) {
         </Section>
         <Section title="Frontend launcher" description="Choose where the A11yengine button appears for authorized editors on published pages. The WordPress toolbar button remains available.">
             <ActionForm forms={forms} action="placement">
-                <fieldset className="space-y-2" key={forms.data.frontendPosition}>
+                <fieldset className="space-y-2" key={data.frontendPosition}>
                     <legend className="font-medium">Launcher position</legend>
                     {(['left', 'center', 'right'] as const).map(position => <div key={position} className="flex min-h-11 items-center gap-2">
-                        <input id={`a11ye-position-${position}`} name="position" type="radio" value={position} defaultChecked={forms.data.frontendPosition === position} required />
+                        <input id={`a11ye-position-${position}`} name="position" type="radio" value={position} defaultChecked={data.frontendPosition === position} required />
                         <Label htmlFor={`a11ye-position-${position}`}>Bottom {position}</Label>
                     </div>)}
                 </fieldset>
@@ -40,7 +38,7 @@ export function Settings({ data: initialData }: { data: SettingsData }) {
             <ActionForm forms={forms} action="webmcp">
                 <div className="space-y-2">
                     <div className="flex min-h-11 items-center gap-2">
-                        <input id="a11ye-webmcp" name="enabled" type="checkbox" value="1" defaultChecked={forms.data.webmcpEnabled} key={String(forms.data.webmcpEnabled)} aria-describedby="a11ye-webmcp-help" />
+                        <input id="a11ye-webmcp" name="enabled" type="checkbox" value="1" defaultChecked={data.webmcpEnabled} key={String(data.webmcpEnabled)} aria-describedby="a11ye-webmcp-help" />
                         <Label htmlFor="a11ye-webmcp">Enable WebMCP for editors</Label>
                     </div>
                     <p id="a11ye-webmcp-help" className="text-sm text-muted-foreground">Off by default. Requires a secure page and a browser with WebMCP enabled. Reload editor tabs after changing this setting.</p>
@@ -61,13 +59,13 @@ export function Settings({ data: initialData }: { data: SettingsData }) {
                 <Button type="submit" className="min-h-11" disabled={!!properties.staleError}>Confirm property</Button>
             </ActionForm>}
         </Section>}
-        {forms.data.diagnostics && <Section title="Diagnostics" description="Checks for why issues might not appear on this site.">
-            <ul className="space-y-2">{forms.data.diagnostics.checks.map(check => <li key={check.label} className="border p-3 text-sm break-words">
+        {data.diagnostics && <Section title="Diagnostics" description="Checks for why issues might not appear on this site.">
+            <ul className="space-y-2">{data.diagnostics.checks.map(check => <li key={check.label} className="border p-3 text-sm break-words">
                 <span className="font-semibold">{check.label}: {check.ok ? 'OK' : 'Needs attention'}.</span> {check.detail}
             </li>)}</ul>
-            {forms.data.diagnostics.unmatched.length > 0 && <div className="space-y-1 text-sm">
+            {data.diagnostics.unmatched.length > 0 && <div className="space-y-1 text-sm">
                 <h3 className="font-semibold">Unmatched issue URLs (examples)</h3>
-                <ul className="list-inside list-disc break-all">{forms.data.diagnostics.unmatched.map(url => <li key={url}>{url}</li>)}</ul>
+                <ul className="list-inside list-disc break-all">{data.diagnostics.unmatched.map(url => <li key={url}>{url}</li>)}</ul>
             </div>}
         </Section>}
         {connection.propertyId && connection.propertySlug && <p><a href={links.overview}>Go to the accessibility overview</a></p>}

@@ -1,8 +1,6 @@
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { ActionForm, FormStatus, useAdminForms } from '@/components/admin-forms';
 import { ClusterList, ContentList, Insight, PriorityList } from '@/components/insights';
-import { Message, MismatchWarning, NotConfigured, ResultStatus, Section, formatDate, label } from '@/components/view-parts';
+import { Message, MismatchWarning, NotConfigured, ResultStatus, ScreenHeader, Section, formatDate, label } from '@/components/view-parts';
 import type { OverviewData, ScanItem } from '@/types';
 
 const severities = ['critical', 'high', 'medium', 'low'];
@@ -18,18 +16,13 @@ function Freshness({ scans, url }: { scans: ScanItem[]; url: string }) {
     </>;
 }
 
-export function Overview({ data: initialData }: { data: OverviewData }) {
-    const forms = useAdminForms(initialData);
-    const { connection, risk, scans, priorities, clusters, content, links } = forms.data;
+export function Overview({ data }: { data: OverviewData }) {
+    const { connection, risk, scans, priorities, clusters, content, links } = data;
     const selected = connection.propertyId && connection.propertySlug;
     return <div className="a11ye-content mx-auto max-w-6xl space-y-6 py-6">
-        <div>
-            <h1 className="sr-only">A11yEngine for WordPress</h1>
-            <img src="/wp-content/plugins/a11yengine-wordpress/logo.svg" alt="" className="h-9" />
-        </div>
-        <FormStatus forms={forms} />
+        <ScreenHeader title="Overview">A summary of the selected property’s accessibility data.</ScreenHeader>
         {!selected && <NotConfigured settingsUrl={links.settings} />}
-        <MismatchWarning mismatch={forms.data.urlMismatch} />
+        <MismatchWarning mismatch={data.urlMismatch} />
         {scans && <Section title="Scan status"><ResultStatus result={scans} />{scans.data && <Freshness scans={scans.data.data} url={links.scans} />}</Section>}
         {risk && <Section title="Active issues by severity"><ResultStatus result={risk} />{risk.data && <>
             <dl className="grid grid-cols-2 gap-4 sm:grid-cols-5">{Object.entries(risk.data.issue_counts).filter(([name]) => [...severities, 'total'].includes(name)).map(([name, count]) => <div key={name} className="border p-3">
@@ -50,12 +43,9 @@ export function Overview({ data: initialData }: { data: OverviewData }) {
             <Insight title="Suggestions for writers" level={3} result={content} empty="The latest report has no content suggestions.">{items => <ContentList items={items.slice(0, 5)} />}</Insight>
             <p><a href={links.content}>View the full content audit</a></p>
         </Section>}
-        {selected && <Section title="Property actions">
+        {selected && <Section title="Selected property">
             <p>Selected property: <Badge variant="secondary">{connection.propertySlug}</Badge> (ID {connection.propertyId}). <a href={links.settings}>Change in Settings</a></p>
             <p><a href={links.issues}>Search and filter every active issue</a></p>
-            <ActionForm forms={forms} action="refresh"><Button type="submit" variant="outline" className="min-h-11">Refresh data</Button></ActionForm>
-            <ActionForm forms={forms} action="scan"><label className="flex items-start gap-3"><input className="mt-1 size-5 shrink-0" type="checkbox" name="confirm_scan" value="1" required /><span>I understand this queues a scan of the entire property using its default configuration.</span></label><Button type="submit" variant="outline" className="min-h-11">Queue property scan</Button></ActionForm>
-            <Message>Scan requests are queued, not completed. Check <a href={links.scans}>Scans</a> for progress before requesting another scan.</Message>
         </Section>}
     </div>;
 }
